@@ -418,6 +418,113 @@ function destaque(t) {
   return '<div style="margin:4px 0 18px;padding:16px 18px;border-radius:14px;background:' + COR.noite + ';font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#ffffff">' + t + '</div>';
 }
 
+// ── E-mails de relacionamento (desligados até aprovação) ─────────────────
+// Rode instalarRelacionamento() uma vez para ligar. Todo dia às 10h o script
+// manda: (1) e-mail para quem sumiu há 10 dias ou mais, uma vez a cada 30
+// dias, até 90 dias de sumiço; (2) parabéns pelo aniversário de cadastro;
+// (3) a newsletter da vez, lida da aba "Newsletter" da planilha, respeitando
+// o limite diário do envio.
+function instalarRelacionamento() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'rotinaRelacionamento') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('rotinaRelacionamento').timeBased().everyDays(1).atHour(10).inTimezone('America/Sao_Paulo').create();
+}
+function desligarRelacionamento() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'rotinaRelacionamento') ScriptApp.deleteTrigger(t); });
+}
+function _usuariosFirestore(campos) {
+  var tok = tokenFirebase();
+  var projeto = PropertiesService.getScriptProperties().getProperty('PROJETO');
+  var base = 'https://firestore.googleapis.com/v1/projects/' + projeto + '/databases/(default)/documents/users?pageSize=300' + campos.map(function (c) { return '&mask.fieldPaths=' + c; }).join('');
+  var lista = [], pagina = '';
+  do {
+    var r = JSON.parse(UrlFetchApp.fetch(base + (pagina ? '&pageToken=' + pagina : ''), { headers: { Authorization: 'Bearer ' + tok } }).getContentText());
+    (r.documents || []).forEach(function (d) { var f = d.fields || {}, o = { uid: d.name.split('/').pop() }; campos.forEach(function (c) { o[c] = f[c] ? (f[c].stringValue || f[c].timestampValue || '') : ''; }); lista.push(o); });
+    pagina = r.nextPageToken || '';
+  } while (pagina);
+  return lista;
+}
+function _marcarUsuario(uid, campo, valor) {
+  var projeto = PropertiesService.getScriptProperties().getProperty('PROJETO');
+  var fields = {}; fields[campo] = { stringValue: valor };
+  UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + projeto + '/databases/(default)/documents/users/' + uid + '?updateMask.fieldPaths=' + campo, {
+    method: 'patch', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tokenFirebase() }, payload: JSON.stringify({ fields: fields })
+  });
+}
+function _dias(iso, hoje) { return Math.floor((Date.parse(hoje) - Date.parse(String(iso).slice(0, 10))) / 86400000); }
+function emailSumido(email, nome, dias) {
+  var oi = '<p style="margin:0 0 16px">' + (nome ? 'Oi, ' + nome + ', tudo bem?' : 'Oi, tudo bem?') + '</p>';
+  return enviarParaCliente({ to: email, subject: 'As contas continuaram chegando. Você sumiu 😅', htmlBody: moldura({
+    selo: 'Saudade', titulo: 'As contas continuaram<br>chegando. Você sumiu.', previa: 'Dois minutos e o mês volta a fazer sentido.', botao: 'Voltar para o FlowCents',
+    corpo: oi + paragrafos([
+      'Faz ' + dias + ' dias que você não abre o FlowCents. Acontece: a vida aperta, o celular enche de coisa, e anotar gasto vai pro fim da fila.',
+      'Só que os boletos não tiram férias. Então aqui vai um jeito rápido de voltar sem culpa:',
+      listaNumerada(['Abra o app e lance só o que você lembra. Não precisa ser perfeito.', 'Confira em <b>Contas</b> o que vence nos próximos dias.', 'Olhe o <b>saldo do mês</b>: em 2 minutos você sabe onde está pisando.']),
+      'Se parou porque algo travou ou ficou confuso, responda este e-mail com uma linha. A gente lê e resolve.'
+    ]),
+    rodape: 'Você recebe este e-mail porque tem conta no FlowCents. Se não quiser mais receber, é só responder com a palavra sair.'
+  }) });
+}
+function emailAniversarioCadastro(email, nome, anos) {
+  var oi = '<p style="margin:0 0 16px">' + (nome ? 'Oi, ' + nome + ', tudo bem?' : 'Oi, tudo bem?') + '</p>';
+  return enviarParaCliente({ to: email, subject: (anos > 1 ? anos + ' anos' : '1 ano') + ' de FlowCents 🎉', htmlBody: moldura({
+    selo: 'Aniversário de casa', titulo: (anos > 1 ? anos + ' anos' : '1 ano') + ' de contas<br>no lugar.', previa: 'Hoje faz ' + (anos > 1 ? anos + ' anos' : '1 ano') + ' que você chegou.', botao: 'Abrir o FlowCents',
+    corpo: oi + paragrafos([
+      'Hoje faz ' + (anos > 1 ? anos + ' anos' : 'um ano') + ' que você criou a sua conta no FlowCents. Obrigado por confiar o dinheiro da sua casa a um app feito por pouca gente.',
+      'Um bom jeito de comemorar: abra a tela de <b>Gráficos</b> e compare este mês com o mesmo mês do ano passado. Às vezes a gente só percebe o quanto melhorou quando olha para trás.',
+      'Se o app te ajudou, conte para alguém que vive esquecendo boleto. Se algo te irrita nele, responda este e-mail. As duas coisas ajudam muito.'
+    ]),
+    rodape: 'Você recebe este e-mail porque tem conta no FlowCents. Se não quiser mais receber, é só responder com a palavra sair.'
+  }) });
+}
+// Newsletter: na aba "Newsletter", cada linha é uma edição (Data, Assunto,
+// Título, Texto, Enviados). Na data marcada, manda para quem ainda não
+// recebeu, até o limite do dia, e continua no dia seguinte.
+function _abaNewsletter() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName('Newsletter') || ss.insertSheet('Newsletter');
+  if (aba.getLastRow() === 0) { aba.appendRow(['Data (aaaa-mm-dd)', 'Assunto', 'Título', 'Texto (um parágrafo por linha)', 'Enviados (não mexer)']); aba.setFrozenRows(1); }
+  return aba;
+}
+function rotinaRelacionamento() {
+  var hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  var users = _usuariosFirestore(['email', 'nome', 'ultimoAcesso', 'criadoEm', 'sumidoEmail', 'cadastroParabens', 'sairEmails']);
+  var enviados = 0, LIMITE = 80;
+  users.forEach(function (u) {
+    if (!u.email || u.sairEmails || enviados >= LIMITE) return;
+    var nome = (u.nome || '').split(' ')[0];
+    try {
+      if (u.ultimoAcesso) {
+        var d = _dias(u.ultimoAcesso, hoje);
+        if (d >= 10 && d <= 90 && (!u.sumidoEmail || _dias(u.sumidoEmail, hoje) >= 30)) { emailSumido(u.email, nome, d); _marcarUsuario(u.uid, 'sumidoEmail', hoje); enviados++; return; }
+      }
+      if (u.criadoEm && String(u.criadoEm).slice(5, 10) === hoje.slice(5) && String(u.criadoEm).slice(0, 4) < hoje.slice(0, 4) && u.cadastroParabens !== hoje.slice(0, 4)) {
+        emailAniversarioCadastro(u.email, nome, Number(hoje.slice(0, 4)) - Number(String(u.criadoEm).slice(0, 4)));
+        _marcarUsuario(u.uid, 'cadastroParabens', hoje.slice(0, 4)); enviados++;
+      }
+    } catch (err) { console.warn('relacionamento ' + u.uid + ': ' + err); }
+  });
+  var aba = _abaNewsletter(), v = aba.getDataRange().getValues();
+  for (var i = 1; i < v.length && enviados < LIMITE; i++) {
+    var data = v[i][0] instanceof Date ? Utilities.formatDate(v[i][0], 'America/Sao_Paulo', 'yyyy-MM-dd') : String(v[i][0]);
+    if (!data || data > hoje || !v[i][1] || !v[i][3]) continue;
+    var ja = String(v[i][4] || '').split(',').filter(String);
+    var feitos = {}; ja.forEach(function (x) { feitos[x] = true; });
+    users.forEach(function (u) {
+      if (!u.email || u.sairEmails || feitos[u.uid] || enviados >= LIMITE) return;
+      try {
+        enviarParaCliente({ to: u.email, subject: String(v[i][1]), htmlBody: moldura({
+          selo: 'FlowCents News', titulo: String(v[i][2] || v[i][1]), previa: String(v[i][3]).split('\n')[0].slice(0, 90),
+          corpo: '<p style="margin:0 0 16px">' + ((u.nome || '').split(' ')[0] ? 'Oi, ' + (u.nome || '').split(' ')[0] + ', tudo bem?' : 'Oi, tudo bem?') + '</p>' + paragrafos(String(v[i][3]).split('\n').filter(String)),
+          botao: 'Abrir o FlowCents', rodape: 'Você recebe esta newsletter porque tem conta no FlowCents. Se não quiser mais receber, é só responder com a palavra sair.'
+        }) });
+        ja.push(u.uid); enviados++;
+      } catch (err) { console.warn('newsletter ' + u.uid + ': ' + err); }
+    });
+    aba.getRange(i + 1, 5).setValue(ja.join(','));
+  }
+  Logger.log('Relacionamento: ' + enviados + ' e-mails');
+}
+
 // ── Boas-vindas de quem entra na casa pelo convite ───────────────────────
 // O app chama logo depois que a pessoa entra. O script confere o login dela
 // (token do Firebase), confere no banco que ela é mesmo membro da casa, acha
