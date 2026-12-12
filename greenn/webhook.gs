@@ -840,6 +840,57 @@ function aniversarios() {
     pagina = r.nextPageToken || '';
   } while (pagina);
   Logger.log('Parabéns enviados: ' + enviados);
+  try { aniversariosClientes(); } catch (err) { console.warn('aniversário de clientes: ' + err); }
+}
+// Modo profissional: e-mail para o profissional quando um cliente faz anos,
+// com o botão que abre o WhatsApp do cliente com os parabéns prontos.
+function _consulta(colecao, campo, valor) {
+  var projeto = PropertiesService.getScriptProperties().getProperty('PROJETO');
+  var v = typeof valor === 'boolean' ? { booleanValue: valor } : { stringValue: String(valor) };
+  var r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + projeto + '/databases/(default)/documents:runQuery', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tokenFirebase() },
+    payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: colecao }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'EQUAL', value: v } } } })
+  });
+  return JSON.parse(r.getContentText()).filter(function (x) { return x.document; }).map(function (x) { return x.document; });
+}
+function aniversariosClientes() {
+  tokenFirebase();
+  var hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'MM-dd');
+  var enviados = 0;
+  _consulta('casas', 'modoPro', true).forEach(function (casa) {
+    var f = casa.fields || {};
+    var clientes = ((f.clientes && f.clientes.arrayValue && f.clientes.arrayValue.values) || []).map(function (v) {
+      var m = (v.mapValue && v.mapValue.fields) || {}, o = {};
+      Object.keys(m).forEach(function (k) { o[k] = m[k].stringValue !== undefined ? m[k].stringValue : (m[k].booleanValue !== undefined ? m[k].booleanValue : ''); });
+      return o;
+    });
+    var niver = clientes.filter(function (c) { return c.ativo !== false && String(c.nascimento || '').slice(5) === hoje; });
+    if (!niver.length) return;
+    var casaId = casa.name.split('/').pop();
+    _consulta('users', 'casaId', casaId).forEach(function (u) {
+      var uf = u.fields || {}, email = uf.email && uf.email.stringValue;
+      var off = ((uf.avisosOff && uf.avisosOff.arrayValue && uf.avisosOff.arrayValue.values) || []).map(function (x) { return x.stringValue; });
+      if (!email || off.indexOf('clientes') >= 0) return;
+      var nome = ((uf.nome && uf.nome.stringValue) || '').split(' ')[0];
+      var blocos = niver.map(function (c) {
+        var primeiro = String(c.nome || '').split(' ')[0];
+        var tel = String(c.celular || '').replace(/\D/g, '');
+        var msg = 'Oi, ' + primeiro + ', feliz aniversário! Que o novo ano venha com muita saúde, paz e metas alcançadas. Um abraço!';
+        var link = tel.length >= 10 ? 'https://wa.me/55' + tel + '?text=' + encodeURIComponent(msg) : '';
+        return '<div style="margin:0 0 14px;padding:16px 18px;border-radius:14px;background:' + COR.peca + ';border:1px solid ' + COR.linha + '">' +
+          '<div style="font-size:17px;font-weight:bold;color:' + COR.tinta + '">🎂 ' + String(c.nome || '') + '</div>' +
+          (link ? '<a href="' + link + '" style="display:inline-block;margin-top:10px;padding:10px 18px;border-radius:999px;background:' + COR.verde + ';color:' + COR.noite + ';font-weight:bold;text-decoration:none;font-size:14px">Dar parabéns no WhatsApp</a>' : '<div style="margin-top:6px;font-size:13px;color:' + COR.apoio + '">Sem celular no cadastro. Dá para dar parabéns pelo app.</div>') +
+          '</div>';
+      }).join('');
+      enviarParaCliente({ to: email, subject: niver.length > 1 ? niver.length + ' clientes fazem aniversário hoje 🎂' : 'Hoje é aniversário de ' + String(niver[0].nome || '').split(' ')[0] + ' 🎂', htmlBody: moldura({
+        selo: 'Modo profissional', titulo: niver.length > 1 ? 'Hoje tem bolo<br>em dobro.' : 'Hoje tem bolo.', previa: 'Um parabéns no dia certo vale mais que qualquer promoção.',
+        corpo: '<p style="margin:0 0 16px">' + (nome ? 'Oi, ' + nome + ', tudo bem?' : 'Oi, tudo bem?') + '</p>' + paragrafos(['Cliente que é lembrado no aniversário não esquece de quem lembrou. ' + (niver.length > 1 ? 'Hoje são estes:' : 'Hoje é dia de:')]) + blocos,
+        botao: 'Abrir meus clientes', rodape: 'Você recebe este aviso porque usa o modo profissional. Dá para desligar em Ajustes, no aviso "Clientes do dia".'
+      }) });
+      enviados++;
+    });
+  });
+  Logger.log('Aniversário de clientes: ' + enviados + ' e-mails');
 }
 
 
