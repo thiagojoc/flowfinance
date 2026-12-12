@@ -2234,7 +2234,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212140809';
+const VERSAO_APP = '20261212141006';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -3514,6 +3514,153 @@ function passosIniciais(){
     { feito: lembretes, titulo: 'Ative os lembretes',              texto: 'Para o aviso de vencimento chegar no celular.',                             acao: "requestNotifPermission()" },
     ehSolo() ? null : { feito: emDupla,   titulo: 'Convide quem divide as contas',   texto: 'A outra pessoa entra na mesma casa, sem pagar de novo.',                    acao: "navigate('settings');setTimeout(()=>document.getElementById('cardCasa')?.scrollIntoView({behavior:'smooth'}),300)" }
   ].filter(Boolean);
+}
+
+// ── Configuração guiada do primeiro acesso ─────────────────────────────
+// Quem abre o app pela primeira vez cai numa tela vazia e não sabe por onde
+// começar. Em quatro passos a casa fica montada: contas do mês, cartões, o
+// que entrou e os lembretes. No fim, a tela inicial já mostra o que sobra.
+const CFG_CONTAS = [
+  ['Aluguel', 'moradia', '🏠'], ['Condomínio', 'moradia', '🏢'], ['Energia', 'moradia', '💡'], ['Água', 'moradia', '🚿'],
+  ['Internet', 'servicos', '📶'], ['Celular', 'servicos', '📱'], ['Escola', 'educacao', '🎒'], ['Plano de saúde', 'saude', '🩺'],
+  ['Academia', 'saude', '🏋️'], ['Streaming', 'lazer', '📺'], ['Financiamento', 'outros', '🚗'], ['Gás', 'moradia', '🔥']
+];
+const CFG_CARTOES = ['Nubank', 'Inter', 'Itaú', 'Bradesco', 'Santander', 'Banco do Brasil', 'Caixa', 'C6', 'Mercado Pago', 'PicPay'];
+let _cfg = null;
+function precisaConfigurar(){
+  if(MODO_DEMO || !_casaId || document.getElementById('cfgCasa')) return false;
+  try{ if(localStorage.getItem('ff_config_feita') === '1') return false; }catch(e){}
+  return !(state.settings.fixedExpenses || []).length && !(state.transactions || []).length && !(state.settings.cards || []).length;
+}
+function configurarCasa(){
+  _cfg = { passo: 0, contas: {}, outras: [], cartoes: {}, entrada: '' };
+  document.getElementById('cfgCasa')?.remove();
+  const t = document.createElement('div'); t.id = 'cfgCasa';
+  t.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:#070b12;color:#e8edf5;display:flex;flex-direction:column;font-family:inherit;';
+  document.body.appendChild(t);
+  desenharConfig();
+}
+function _cfgNum(v){ const n = parseFloat(String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return n > 0 ? n : 0; }
+function _cfgDia(v){ const n = parseInt(v); return n >= 1 && n <= 31 ? n : 0; }
+function cfgLerCampos(){
+  document.querySelectorAll('#cfgCasa [data-c]').forEach(el => { const [nome, campo] = el.dataset.c.split('|'); if(_cfg.contas[nome]) _cfg.contas[nome][campo] = el.value; });
+  document.querySelectorAll('#cfgCasa [data-k]').forEach(el => { const [nome, campo] = el.dataset.k.split('|'); if(_cfg.cartoes[nome]) _cfg.cartoes[nome][campo] = el.value; });
+  const e = document.getElementById('cfgEntrada'); if(e) _cfg.entrada = e.value;
+}
+function cfgAlterna(tipo, nome){
+  cfgLerCampos();
+  const alvo = tipo === 'conta' ? _cfg.contas : _cfg.cartoes;
+  if(alvo[nome]) delete alvo[nome]; else alvo[nome] = tipo === 'conta' ? { valor: '', dia: '' } : { fecha: '', vence: '' };
+  desenharConfig();
+  setTimeout(() => { const el = document.querySelector(`#cfgCasa [data-${tipo === 'conta' ? 'c' : 'k'}="${nome}|${tipo === 'conta' ? 'valor' : 'fecha'}"]`); if(el) el.focus(); }, 30);
+}
+function cfgOutraConta(){
+  cfgLerCampos();
+  const el = document.getElementById('cfgOutra'); const n = (el?.value || '').trim().slice(0, 40);
+  if(!n || _cfg.contas[n]) return;
+  _cfg.outras.push(n); _cfg.contas[n] = { valor: '', dia: '' };
+  desenharConfig();
+}
+function cfgIr(d){
+  cfgLerCampos();
+  if(d > 0 && _cfg.passo === 1){
+    const falta = Object.entries(_cfg.contas).find(([n, c]) => !_cfgNum(c.valor) || !_cfgDia(c.dia));
+    if(falta){ mostrarAviso('Falta o valor ou o dia de vencimento de ' + falta[0], '#f59e0b', 4000); return; }
+  }
+  if(d > 0 && _cfg.passo === 2){
+    const falta = Object.entries(_cfg.cartoes).find(([n, c]) => !_cfgDia(c.fecha) || !_cfgDia(c.vence));
+    if(falta){ mostrarAviso('Falta o dia de fechamento ou de vencimento do ' + falta[0], '#f59e0b', 4000); return; }
+  }
+  _cfg.passo = Math.max(0, Math.min(4, _cfg.passo + d));
+  desenharConfig();
+}
+function desenharConfig(){
+  const t = document.getElementById('cfgCasa'); if(!t || !_cfg) return;
+  const p = _cfg.passo;
+  const chip = (on, oc, txt) => `<button onclick="${oc}" style="border:1px solid ${on ? '#00e09e' : 'rgba(255,255,255,.12)'};background:${on ? 'rgba(0,224,158,.12)' : '#111a29'};color:${on ? '#00e09e' : '#cfd6e2'};border-radius:999px;padding:9px 14px;font:600 14px inherit;font-family:inherit;cursor:pointer;">${txt}</button>`;
+  const campo = (attr, ph, val, modo) => `<input ${attr} class="input" inputmode="${modo}" placeholder="${ph}" value="${escCli(val || '')}" style="flex:1;min-width:0;">`;
+  const total = Object.values(_cfg.contas).reduce((s, c) => s + _cfgNum(c.valor), 0);
+  let corpo = '';
+  if(p === 0){
+    corpo = `<div style="font-size:44px;margin-bottom:10px;">🏡</div>
+      <h2 style="font-size:26px;line-height:1.2;margin:0 0 12px;">Vamos montar a sua casa no FlowCents</h2>
+      <p style="color:#8892a4;font-size:15px;line-height:1.55;margin:0 0 18px;">Leva uns 2 minutos. Você conta quais contas chegam todo mês, quais cartões usa e quanto entrou. No fim, o app já mostra quanto sobra depois de pagar tudo.</p>
+      <div style="display:flex;flex-direction:column;gap:10px;color:#cfd6e2;font-size:14px;">
+        <div>1. Contas que chegam todo mês</div><div>2. Cartões de crédito</div><div>3. O que entrou este mês</div><div>4. Lembretes no celular</div>
+      </div>`;
+  } else if(p === 1){
+    const nomes = CFG_CONTAS.map(c => c[0]).concat(_cfg.outras);
+    corpo = `<div style="font-size:12px;color:#00e09e;font-weight:700;letter-spacing:1px;">PASSO 1 DE 4</div>
+      <h2 style="font-size:22px;margin:6px 0 6px;">Quais contas chegam todo mês?</h2>
+      <p style="color:#8892a4;font-size:14px;margin:0 0 14px;">Toque nas suas e diga o valor e o dia em que vence. Não sabe o valor exato? Coloque o de costume.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${nomes.map(n => { const c = CFG_CONTAS.find(x => x[0] === n); return chip(!!_cfg.contas[n], `cfgAlterna('conta','${n.replace(/'/g, "\\'")}')`, (c ? c[2] + ' ' : '') + escCli(n)); }).join('')}</div>
+      ${Object.keys(_cfg.contas).map(n => `<div style="background:#0d1525;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:12px;margin-bottom:8px;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:8px;">${escCli(n)}</div>
+        <div style="display:flex;gap:8px;">${campo(`data-c="${escCli(n)}|valor"`, 'Valor R$', _cfg.contas[n].valor, 'decimal')}${campo(`data-c="${escCli(n)}|dia"`, 'Vence dia', _cfg.contas[n].dia, 'numeric')}</div></div>`).join('')}
+      <div style="display:flex;gap:8px;margin-top:6px;"><input id="cfgOutra" class="input" placeholder="Outra conta (ex.: mensalidade)" maxlength="40" style="flex:1;" onkeydown="if(event.key==='Enter')cfgOutraConta()"><button class="btn btn-secondary" style="width:auto;padding:0 16px;" onclick="cfgOutraConta()">+</button></div>
+      ${total ? `<p style="margin:14px 0 0;color:#cfd6e2;font-size:14px;">Total das contas: <b>${BRL(total)}</b> por mês</p>` : ''}`;
+  } else if(p === 2){
+    corpo = `<div style="font-size:12px;color:#00e09e;font-weight:700;letter-spacing:1px;">PASSO 2 DE 4</div>
+      <h2 style="font-size:22px;margin:6px 0 6px;">Usa cartão de crédito?</h2>
+      <p style="color:#8892a4;font-size:14px;margin:0 0 14px;">Marque os seus. O app soma cada compra na fatura certa e lembra antes de vencer. Não usa? Pode pular.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${CFG_CARTOES.map(n => chip(!!_cfg.cartoes[n], `cfgAlterna('cartao','${n}')`, '💳 ' + n)).join('')}</div>
+      ${Object.keys(_cfg.cartoes).map(n => `<div style="background:#0d1525;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:12px;margin-bottom:8px;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:8px;">${escCli(n)}</div>
+        <div style="display:flex;gap:8px;">${campo(`data-k="${n}|fecha"`, 'Fecha dia', _cfg.cartoes[n].fecha, 'numeric')}${campo(`data-k="${n}|vence"`, 'Vence dia', _cfg.cartoes[n].vence, 'numeric')}</div></div>`).join('')}`;
+  } else if(p === 3){
+    corpo = `<div style="font-size:12px;color:#00e09e;font-weight:700;letter-spacing:1px;">PASSO 3 DE 4</div>
+      <h2 style="font-size:22px;margin:6px 0 6px;">Quanto entrou na casa este mês?</h2>
+      <p style="color:#8892a4;font-size:14px;margin:0 0 14px;">Salário, renda, o que for. Com isso o app calcula o que sobra depois de pagar as contas. Dá para pular e lançar depois.</p>
+      <div style="display:flex;align-items:center;gap:8px;background:#141f30;border:1px solid rgba(43,197,152,.35);border-radius:14px;padding:6px 14px;">
+        <span style="color:#6b7a92;font-weight:700;">R$</span><input id="cfgEntrada" inputmode="decimal" placeholder="0,00" value="${escCli(_cfg.entrada)}" style="flex:1;min-width:0;background:none;border:0;outline:none;color:#fff;font:700 24px Sora,sans-serif;padding:8px 0;">
+      </div>
+      ${total ? `<p style="margin:14px 0 0;color:#8892a4;font-size:14px;">Suas contas do mês somam ${BRL(total)}.</p>` : ''}`;
+  } else {
+    const ent = _cfgNum(_cfg.entrada), sobra = ent - total;
+    corpo = `<div style="font-size:12px;color:#00e09e;font-weight:700;letter-spacing:1px;">PASSO 4 DE 4</div>
+      <h2 style="font-size:22px;margin:6px 0 6px;">Pronto. Falta só o lembrete.</h2>
+      ${ent ? `<div style="background:#0d1525;border:1px solid rgba(0,224,158,.25);border-radius:16px;padding:16px;margin:12px 0 16px;">
+        <div style="font-size:12px;color:#8892a4;">Entrou ${BRL(ent)} · contas ${BRL(total)}</div>
+        <div style="font-size:13px;color:#cfd6e2;margin-top:8px;">Sobra depois de tudo</div>
+        <div style="font-size:30px;font-weight:800;color:${sobra >= 0 ? '#00e09e' : '#ff4d6d'};">${BRL(sobra)}</div>
+        <div style="font-size:12px;color:#8892a4;margin-top:6px;">${sobra >= 0 ? 'Cada gasto que você lançar sai daqui.' : 'As contas passam do que entrou. Vale olhar o que dá para cortar.'}</div></div>` : ''}
+      <p style="color:#8892a4;font-size:14px;margin:0 0 14px;">Ligue os lembretes para o celular avisar antes de cada conta vencer, mesmo com o app fechado.</p>
+      <button class="btn btn-secondary" onclick="requestNotifPermission()">🔔 Ligar os lembretes</button>`;
+  }
+  const botoes = p === 0
+    ? `<button class="btn btn-secondary" style="flex:1;" onclick="fecharConfig(false)">Depois</button><button class="btn btn-primary" style="flex:2;" onclick="cfgIr(1)">Começar</button>`
+    : `<button class="btn btn-secondary" style="flex:1;" onclick="cfgIr(-1)">Voltar</button>` + (p < 4
+      ? `<button class="btn btn-primary" style="flex:2;" onclick="cfgIr(1)">${(p === 2 && !Object.keys(_cfg.cartoes).length) || (p === 1 && !Object.keys(_cfg.contas).length) ? 'Pular' : 'Continuar'}</button>`
+      : `<button class="btn btn-primary" style="flex:2;" onclick="concluirConfig()">Ver minha casa</button>`);
+  t.innerHTML = `<div style="height:4px;background:#111a29;"><div style="height:4px;width:${p * 25}%;background:linear-gradient(90deg,#00e09e,#4f9eff);transition:width .3s;"></div></div>
+    <div style="flex:1;overflow:auto;padding:calc(26px + env(safe-area-inset-top)) 20px 20px;max-width:560px;width:100%;margin:0 auto;box-sizing:border-box;">${corpo}</div>
+    <div style="display:flex;gap:8px;padding:12px 20px calc(16px + env(safe-area-inset-bottom));max-width:560px;width:100%;margin:0 auto;box-sizing:border-box;">${botoes}</div>`;
+}
+function fecharConfig(feita){
+  document.getElementById('cfgCasa')?.remove();
+  try{ localStorage.setItem('ff_config_feita', '1'); }catch(e){}
+  _cfg = null;
+  if(!feita) mostrarAviso('Quando quiser, as contas ficam em Contas', '#4f9eff', 3500);
+}
+async function concluirConfig(){
+  cfgLerCampos();
+  const s = state.settings; s.fixedExpenses = s.fixedExpenses || []; s.cards = s.cards || [];
+  Object.entries(_cfg.contas).forEach(([n, c]) => {
+    const base = CFG_CONTAS.find(x => x[0] === n);
+    s.fixedExpenses.push({ id: novoFixedId(), name: n, category: base ? base[1] : 'outros', amount: _cfgNum(c.valor), dueDay: _cfgDia(c.dia), paymentMethod: 'pix', active: true });
+  });
+  Object.entries(_cfg.cartoes).forEach(([n, c]) => { if(!s.cards.some(x => x.nome === n)) s.cards.push({ nome: n, fechamento: _cfgDia(c.fecha), vencimento: _cfgDia(c.vence) }); });
+  prepararFaturas();
+  saveSettings();
+  const ent = _cfgNum(_cfg.entrada);
+  try{ await saveFixedToFirestore(); }catch(e){ registrarErro('config: contas', e); }
+  if(ent){
+    try{ await saveTx({ type:'income', value: ent, description:'Entrada do mês', category:'salario', paymentMethod:null, date: todayStr(), time: nowTimeStr(), valid:true }); }
+    catch(e){ registrarErro('config: entrada', e); }
+  }
+  fecharConfig(true);
+  navigate('dashboard');
+  mostrarAviso('Casa montada. Agora é só lançar os gastos do dia a dia.', '#00e09e', 4500);
 }
 
 function renderPrimeirosPassos(){
@@ -6378,7 +6525,7 @@ async function confirmarEntrarCasa(){
 
 function renderFixedList(){
   const list=state.settings.fixedExpenses;
-  if(list.length===0) return'<p class="muted small" style="padding:8px 0;">Nenhuma conta cadastrada.</p>';
+  if(list.length===0) return'<p class="muted small" style="padding:8px 0;">Nenhuma conta cadastrada.</p><button class="btn btn-primary btn-sm" style="width:100%;margin-bottom:8px;" onclick="configurarCasa()">Montar minha casa em 2 minutos</button>';
   const paidIdx=getPaidFixed();
   const ativos=list.filter(f=>f.active!==false);
   const paidTotal=ativos.filter(f=>fixedPago(f,paidIdx)).reduce((s,f)=>s+valorConta(f),0);
@@ -8636,7 +8783,8 @@ async function initAuth(){
           fetchFromSheets().then(()=>render()).catch(()=>{ state.syncStatus='error'; render(); });
         } else {
           render();
-          sincronizarLancamentos(true).then(mudou => { if(mudou) render(); }).catch(()=>{});
+          sincronizarLancamentos(true).then(mudou => { if(mudou) render(); }).catch(()=>{})
+            .finally(() => { setTimeout(() => { try{ if(precisaConfigurar()) configurarCasa(); }catch(e){} }, 900); });
         }
         // Só agora, com o login resolvido, o token FCM tem um dono para ser
         // gravado em users/{uid}. Registrar antes disso perdia o token.
