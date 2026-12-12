@@ -2180,7 +2180,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212153229';
+const VERSAO_APP = '20261212153823';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -6913,7 +6913,7 @@ function imagemFraseDoDia(){
   // fora da faixa de baixo que o Instagram cobre com a caixa de resposta
   x.globalAlpha = .5; x.font = F(700, 36); x.textAlign = 'left';
   { const w1 = x.measureText('Flow').width, w2 = x.measureText('Cents').width, x0 = W / 2 - (w1 + w2) / 2; x.fillStyle = '#ffffff'; x.fillText('Flow', x0, H - 360); x.fillStyle = '#2ee6ad'; x.fillText('Cents', x0 + w1, H - 360); }
-  x.globalAlpha = .32; x.fillStyle = '#ffffff'; x.font = F(500, 22); x.textAlign = 'center'; x.fillText('flowcents.com.br', W / 2, H - 320); x.globalAlpha = 1;
+  x.globalAlpha = .32; x.fillStyle = '#ffffff'; x.font = F(500, 22); x.textAlign = 'center'; x.fillText('@flowcents.io', W / 2, H - 320); x.globalAlpha = 1;
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   _fraseArq = new File([blob], 'Frase do dia.png', { type: 'image/png' });
   return _fraseArq;
