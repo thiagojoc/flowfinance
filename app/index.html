@@ -310,6 +310,15 @@
 .card.minimizado .topo-min .section-title{margin-bottom:0!important}
 .btn-min{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:9px;border:0;background:rgba(255,255,255,.05);color:#8892a4;font-size:15px;line-height:30px;cursor:pointer;z-index:2;padding:0}
 .card.minimizado .btn-min{top:50%;transform:translateY(-50%)}
+.fin-sec > .section-title:first-child{display:none}
+.fin-aberta{animation:finEntra .32s cubic-bezier(.2,.9,.3,1)}
+@keyframes finEntra{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+.fin-voltar{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#e8eef8;font-family:inherit;font-size:15px;font-weight:700;border-radius:999px;padding:11px 18px 11px 14px;margin-bottom:16px;cursor:pointer}
+.fin-voltar span{font-size:22px;line-height:1;margin-top:-2px;color:#2ee6ad}
+.fin-topo{display:flex;align-items:center;gap:14px;padding:18px;margin-bottom:14px;border-radius:20px;background:linear-gradient(135deg,rgba(46,230,173,.12),rgba(79,158,255,.08));border:1px solid rgba(46,230,173,.18)}
+.fin-ic{width:58px;height:58px;border-radius:16px;background:rgba(7,11,18,.45);display:flex;align-items:center;justify-content:center;font-size:30px;flex:none}
+.fin-tit{font-size:21px;font-weight:800;letter-spacing:-.3px}
+.fin-sub{font-size:12px;color:#8fd9c0;margin-top:3px}
 </style>
 </head>
 <body>
@@ -2191,7 +2200,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212173801';
+const VERSAO_APP = '20261212181004';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -3764,7 +3773,7 @@ function renderDashboard(){
         .sort((a,b) => a.faltam - b.faltam);
 
       if(urgentes.length){
-        html += `<div class="card" style="padding:14px 14px 8px;"><div class="section-title">⏰ VENCENDO</div>
+        html += `<div class="card" style="padding:14px 14px 8px;"><div class="section-title">VENCENDO</div>
           ${urgentes.map(f=>{
             const cor = f.faltam === 0 ? '#ff4d6d' : '#f59e0b';
             const quando = f.faltam === 0 ? 'Vence hoje' : 'Vence amanhã';
@@ -3830,7 +3839,7 @@ function renderDashboard(){
   html += cartaoMetasInicio();
   html += renderMetaDashboard(balance - aPagar);
 
-  if(alerts.length) html += `<div class="card" style="padding:14px 14px 8px;"><div class="section-title">🚨 ORÇAMENTO</div>`;
+  if(alerts.length) html += `<div class="card" style="padding:14px 14px 8px;"><div class="section-title">ORÇAMENTO</div>`;
   alerts.forEach(c=>{
     const b=budgetProgress(c.name,c.value);
     html+=b.pct>=100
@@ -3868,7 +3877,7 @@ function renderDashboard(){
     const overdueTotal = overdueFixed.reduce((s,f)=>s+valorConta(f),0);
     if(unpaidFixed.length > 0){
       html+=`<div class="card" style="border:1px solid rgba(79,158,255,0.18);background:linear-gradient(135deg,rgba(79,158,255,0.05),rgba(13,21,37,1));">
-        <div class="section-title" style="color:#4f9eff;">📅 AINDA VAI SAIR ESTE MÊS</div>
+        <div class="section-title" style="color:#4f9eff;">AINDA VAI SAIR ESTE MÊS</div>
         ${overdueFixed.length>0?`<div style="background:rgba(255,77,109,0.08);border-radius:10px;padding:10px 12px;margin-bottom:10px;border:1px solid rgba(255,77,109,0.15);">
           <div style="font-size:11px;color:#ff4d6d;font-weight:700;margin-bottom:6px;">⚠️ EM ATRASO (${overdueFixed.length})</div>
           ${overdueFixed.map(f=>`<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0;"><span style="color:#8892a4;">${CATS[normCat(f.category)]?.icon||'💸'} ${f.name}</span><span style="font-weight:600;color:#ff4d6d;">${BRL(valorConta(f))}</span></div>`).join('')}
@@ -5821,7 +5830,7 @@ function renderMetaDashboard(sobra){
     </div>`;
   };
   return `<div class="card" onclick="abrirFinancas('guardar')" style="cursor:pointer;">
-    <div class="section-title" style="margin-bottom:0;">💚 SOBRA E PATRIMÔNIO</div>
+    <div class="section-title" style="margin-bottom:0;">SOBRA E PATRIMÔNIO</div>
     ${m.mes > 0 ? barra('Guardar neste mês', sobra, m.mes) : ''}
     ${m.ano > 0 ? barra('Guardar no ano', guardadoNoAno(), m.ano) : ''}
     ${inv > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.06);"><span style="font-size:12px;color:#8892a4;">Total investido</span><span style="font-size:16px;font-weight:800;color:#38bdf8;">${BRL(inv)}</span></div>` : ''}
@@ -6230,7 +6239,7 @@ function cartaoMetasInicio(){
   const g = at.map(g => [g, analisarMeta(g)]).sort((x, y) => y[1].pct - x[1].pct)[0];
   const [m, a] = g, [st, cor] = STATUS_META[a.status];
   return `<div class="card" onclick="state.metaAberta='${m.id}';navigate('metas')" style="cursor:pointer;">
-    <div style="display:flex;justify-content:space-between;align-items:center;"><div class="section-title" style="margin:0;">🎯 SUA META</div><span style="font-size:10px;font-weight:700;color:${cor};">${st}</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;"><div class="section-title" style="margin:0;">SUA META</div><span style="font-size:10px;font-weight:700;color:${cor};">${st}</span></div>
     <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:14px;"><b>${m.icone || '🎯'} ${escCli(m.nome)}</b><span><b>${Math.floor(a.pct)}%</b></span></div>
     <div class="progress-track" style="margin-top:8px;"><div class="progress-fill" style="width:${a.pct}%;background:${cor};"></div></div>
     <div class="muted small" style="margin-top:6px;">${BRLo(a.tem)} de ${BRLo(a.alvo)}${at.length > 1 ? ' · mais ' + (at.length - 1) + (at.length > 2 ? ' metas' : ' meta') : ''}</div>
@@ -6439,7 +6448,7 @@ const SECOES_FIN = [
   { k:'orcamento',     i:'📊', t:'Orçamento',      s:() => 'Limite por categoria' },
   { k:'investimentos', i:'📈', t:'Investimentos',  s:() => 'O que você já tem guardado' },
   { k:'rende',         i:'🧮', t:'Quanto rende',   s:() => 'Compare as aplicações' },
-  { k:'guardar',       i:'💚', t:'Quanto sobrar',  s:() => 'Meta de sobra do mês e do ano' }
+  { k:'guardar',       i:'💚', t:'Sobra',  s:() => 'Meta de sobra do mês e do ano' }
 ];
 function abrirFinancas(k){ state.financa = k || null; navigate('planning'); window.scrollTo(0, 0); }
 function renderPlanning(){
@@ -6519,10 +6528,14 @@ function renderPlanning(){
   const aberta = state.financa && SEC[state.financa] ? state.financa : null;
   if(aberta){
     const d = SECOES_FIN.find(x => x.k === aberta);
-    return `<button onclick="state.financa=null;render();window.scrollTo(0,0)" style="background:none;border:0;color:#8892a4;font-family:inherit;font-size:14px;padding:0 0 12px;cursor:pointer;">‹ Finanças</button>
-  <h2 style="font-size:20px;font-weight:800;margin-bottom:14px;">${d.i} ${d.t}</h2>
+    let sub = ''; try{ sub = d.s(); }catch(e){}
+    return `<div class="fin-aberta">
+  <button class="fin-voltar" onclick="state.financa=null;render();window.scrollTo(0,0)"><span>‹</span> Finanças</button>
+  <div class="fin-topo"><div class="fin-ic">${d.i}</div><div><div class="fin-tit">${d.t}</div><div class="fin-sub">${sub}</div></div></div>
   ${aberta === 'contas' ? cartaoVenceHoje() : ''}
-${SEC[aberta]()}`;
+${SEC[aberta]().replace('<div class="card">', '<div class="card fin-sec">')}
+  <button class="fin-voltar" style="margin:4px 0 90px;" onclick="state.financa=null;render();window.scrollTo(0,0)"><span>‹</span> Voltar para Finanças</button>
+  </div>`;
   }
   return `
   <h2 style="font-size:22px;font-weight:800;margin-bottom:4px;">Finanças</h2>
