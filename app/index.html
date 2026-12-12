@@ -514,6 +514,7 @@ const CATS = {
   educacao:     {icon:'📚',color:'#a3e635',label:'Educação'},
   vestuario:    {icon:'👕',color:'#fbbf24',label:'Vestuário'},
   servicos:     {icon:'🔧',color:'#2dd4bf',label:'Serviços'},
+  pets:         {icon:'🐾',color:'#fb7185',label:'Pets'},
   outros:       {icon:'📦',color:'#818cf8',label:'Outros'},
   salario:      {icon:'💼',color:'#34d399',label:'Salário'},
   freelance:    {icon:'💻',color:'#e879f9',label:'Freelance'},
@@ -523,7 +524,7 @@ const CATS = {
 function normCat(c){ return String(c||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(); }
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const NAV = [{id:'dashboard',icon:'🏠',label:'Início'},{id:'launch',icon:'🎤',label:'Lançar'},{id:'history',icon:'📋',label:'Histórico'},{id:'planning',icon:'🧾',label:'Contas'},{id:'mais',icon:'☰',label:'Mais'}];
-const DEFAULT_BUDGETS = {alimentacao:0,transporte:0,saude:0,lazer:0,moradia:0,educacao:0,vestuario:0,servicos:0,outros:0};
+const DEFAULT_BUDGETS = {alimentacao:0,transporte:0,saude:0,lazer:0,moradia:0,educacao:0,vestuario:0,servicos:0,pets:0,outros:0};
 // Planilha do Google é OPCIONAL e individual: cada conta guarda a sua em
 // users/{uid}.scriptUrl. Conta nova nasce sem planilha e usa só o Firestore.
 // A constante abaixo existe só para migrar a conta original, que já tinha
@@ -533,108 +534,38 @@ const LEGACY_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzWQluTeirtK_
 // ═══════════════════════════════════════════════════
 // FRASES DO DIA
 // ═══════════════════════════════════════════════════
+// Só frases com autoria conhecida: elas podem ir para o Instagram de quem usa o app.
 const DAILY_QUOTES = [
-  {q:"O dinheiro é um bom servo, mas um péssimo amo.",a:""},
-  {q:"Não poupe o que sobra depois de gastar; gaste o que sobra depois de poupar.",a:""},
-  {q:"Um investimento em conhecimento paga os melhores juros.",a:""},
-  {q:"Enriquecer não é uma questão de sorte, é uma questão de decisões.",a:""},
-  {q:"A riqueza consiste muito mais em usufruir do que em possuir.",a:""},
-  {q:"O preço de qualquer coisa é a quantidade de vida que você troca por ela.",a:"Henry David Thoreau"},
-  {q:"Quem controla seus gastos controla seu destino.",a:""},
-  {q:"Poupar é a chave que abre a porta da prosperidade.",a:""},
-  {q:"Dinheiro não compra felicidade, mas a falta dele compra infelicidade.",a:""},
-  {q:"Toda grande fortuna começa com uma pequena economia.",a:""},
-  {q:"Disciplina financeira é o alicerce da liberdade.",a:""},
-  {q:"Nunca gaste seu dinheiro antes de tê-lo.",a:"Thomas Jefferson"},
-  {q:"A maior conquista não é nunca cair, mas se levantar depois de cada queda.",a:""},
-  {q:"Orçamento não serve para limitar seu prazer, e sim para dar liberdade ao seu futuro.",a:""},
-  {q:"O sucesso financeiro não vem da sorte, vem de hábitos.",a:""},
-  {q:"Cuide dos centavos, que os reais cuidarão de si mesmos.",a:""},
-  {q:"Quem não planeja está planejando fracassar.",a:""},
-  {q:"A liberdade financeira está ao alcance de quem aprende sobre ela e trabalha para conquistá-la.",a:""},
-  {q:"Poupar é ganhar.",a:""},
-  {q:"Investir é plantar hoje para colher amanhã.",a:""},
-  {q:"O maior risco é não correr nenhum.",a:""},
+  {q:"Preço é o que você paga. Valor é o que você leva.",a:"Warren Buffett"},
   {q:"Regra número um: nunca perca dinheiro. Regra número dois: nunca esqueça a regra número um.",a:"Warren Buffett"},
-  {q:"Seja avaro com o presente para ser generoso com o futuro.",a:""},
-  {q:"O dinheiro que você não gasta é o dinheiro que você tem.",a:""},
-  {q:"Não trabalhe para o dinheiro, faça o dinheiro trabalhar para você.",a:"Robert Kiyosaki"},
-  {q:"Economizar não é uma privação, é uma priorização.",a:""},
-  {q:"A paz financeira não chega de presente. Ela é aprendida e construída.",a:""},
-  {q:"Comece com pouco, mas comece.",a:""},
-  {q:"Quem poupa tem mais para gastar amanhã.",a:""},
-  {q:"Conhecimento financeiro é o novo capital.",a:""},
-  {q:"O primeiro passo para a riqueza é parar de ser pobre de mentalidade.",a:""},
-  {q:"Pessoas ricas pensam em longo prazo. Pessoas pobres pensam em curto prazo.",a:""},
-  {q:"O juro composto é a oitava maravilha do mundo.",a:""},
-  {q:"Diversifique seus investimentos, não suas dívidas.",a:""},
-  {q:"Um orçamento te diz para onde vai seu dinheiro, em vez de você se perguntar para onde foi.",a:""},
-  {q:"Consciência financeira é o pré-requisito da prosperidade.",a:""},
-  {q:"A diferença entre ricos e pobres é a maneira como usam seu tempo livre.",a:""},
-  {q:"Tranquilidade financeira é o resultado de boas decisões consistentes.",a:""},
-  {q:"Quem tem dívidas vive para os outros. Quem poupa vive para si.",a:""},
-  {q:"Comece a investir com o que você tem, onde você está.",a:""},
-  {q:"Ativos colocam dinheiro no seu bolso. Passivos tiram dinheiro do seu bolso.",a:"Robert Kiyosaki"},
-  {q:"A maior conquista financeira é dormir tranquilo.",a:""},
-  {q:"Mais do que ganhar muito, o segredo é gastar bem.",a:""},
-  {q:"Todo milionário começou do zero.",a:""},
-  {q:"Quem não investe em si mesmo não investe em nada.",a:""},
-  {q:"O dinheiro segue a energia. Cuide da sua.",a:""},
-  {q:"Prosperidade é o resultado de hábitos cultivados com disciplina.",a:""},
-  {q:"Não adie o que pode economizar hoje.",a:""},
-  {q:"Quanto mais você aprende, mais você ganha.",a:""},
-  {q:"A liberdade não se compra, mas é adquirida pela independência financeira.",a:""},
-  {q:"Pessoas ricas têm grandes bibliotecas. Pessoas pobres têm grandes televisões.",a:""},
-  {q:"O sucesso é a soma de pequenos esforços repetidos dia após dia.",a:"Robert Collier"},
-  {q:"Não é quanto você ganha, é quanto você guarda.",a:""},
-  {q:"Dinheiro na mão é vendaval. Planejamento é o que sobra.",a:""},
-  {q:"O melhor momento para investir foi ontem. O segundo melhor momento é agora.",a:""},
-  {q:"Enriquecer lentamente é o único jeito seguro de enriquecer.",a:""},
+  {q:"Alguém está sentado na sombra hoje porque alguém plantou uma árvore muito tempo atrás.",a:"Warren Buffett"},
+  {q:"Só quando a maré baixa você descobre quem estava nadando pelado.",a:"Warren Buffett"},
+  {q:"Risco vem de não saber o que você está fazendo.",a:"Warren Buffett"},
+  {q:"Cuidado com as pequenas despesas: um pequeno vazamento afunda um grande navio.",a:"Benjamin Franklin"},
+  {q:"Quem compra o que não precisa logo terá de vender o que precisa.",a:"Benjamin Franklin"},
+  {q:"Se quer saber o valor do dinheiro, tente pedir emprestado.",a:"Benjamin Franklin"},
+  {q:"Lembre-se de que tempo é dinheiro.",a:"Benjamin Franklin"},
+  {q:"O custo de uma coisa é a quantidade de vida que você troca por ela.",a:"Henry David Thoreau"},
+  {q:"Nunca gaste seu dinheiro antes de tê-lo.",a:"Thomas Jefferson"},
+  {q:"Não é pobre quem tem pouco, mas quem deseja mais.",a:"Sêneca"},
+  {q:"Riqueza é o que você não vê.",a:"Morgan Housel"},
+  {q:"Gastar dinheiro para mostrar aos outros quanto dinheiro você tem é o jeito mais rápido de ter menos dinheiro.",a:"Morgan Housel"},
+  {q:"A sua poupança é a distância entre o seu ego e a sua renda.",a:"Morgan Housel"},
+  {q:"Não procure a agulha no palheiro. Compre o palheiro.",a:"John Bogle"},
+  {q:"O maior problema do investidor, e até o seu pior inimigo, provavelmente é ele mesmo.",a:"Benjamin Graham"},
+  {q:"No curto prazo, o mercado é uma máquina de votar. No longo prazo, é uma balança.",a:"Benjamin Graham"},
+  {q:"Saiba o que você tem e saiba por que tem.",a:"Peter Lynch"},
+  {q:"A primeira regra dos juros compostos: nunca interrompa sem necessidade.",a:"Charlie Munger"},
   {q:"Disciplina é a ponte entre metas e realizações.",a:"Jim Rohn"},
-  {q:"Quem controla seus impulsos controla seu saldo.",a:""},
-  {q:"Um real hoje vale mais do que um real amanhã.",a:""},
-  {q:"Economizar não é um sacrifício, é um estilo de vida.",a:""},
-  {q:"A paz de espírito que vem da independência financeira não tem preço.",a:""},
-  {q:"Nunca confunda movimento com progresso financeiro.",a:""},
-  {q:"Priorize investir antes de gastar, não o contrário.",a:""},
-  {q:"A sua riqueza pode ser medida não pelo que você tem, mas pelo que você pode dar.",a:""},
-  {q:"Transforme suas dívidas em memórias e seus sonhos em planos.",a:""},
-  {q:"O controle financeiro começa com a consciência de cada gasto.",a:""},
-  {q:"Pessoas de sucesso têm hábitos que as pessoas comuns não têm.",a:""},
-  {q:"A riqueza está em não precisar da aprovação de ninguém.",a:""},
-  {q:"Simplifique sua vida, complexifique seus investimentos.",a:""},
-  {q:"O problema não é quanto você ganha, é como você pensa sobre dinheiro.",a:""},
-  {q:"Poupar é um ato de amor pelo seu futuro.",a:""},
-  {q:"A riqueza sem propósito é apenas acúmulo. Com propósito, é liberdade.",a:""},
-  {q:"Cuide do seu dinheiro ou ele cuida de você.",a:""},
-  {q:"O sucesso deixa pistas. A prosperidade financeira também.",a:""},
-  {q:"Cada centavo economizado é um tijolo na sua muralha de liberdade.",a:""},
-  {q:"Comece pequeno, pense grande.",a:""},
-  {q:"A diferença entre ricos e pobres é que ricos constroem redes. Pobres procuram emprego.",a:""},
-  {q:"Investir é a arte de fazer o dinheiro trabalhar enquanto você dorme.",a:""},
-  {q:"Reduza suas necessidades ou aumente seus ganhos, e de preferência os dois.",a:""},
-  {q:"Quem vive de salário é escravo de quem paga o salário.",a:""},
-  {q:"O seu nível financeiro é determinado pelo seu nível de consciência.",a:""},
-  {q:"A prosperidade é consequência, não objetivo.",a:""},
-  {q:"Pare de comprar o que não precisa com o dinheiro que não tem para impressionar quem não conhece.",a:""},
-  {q:"O primeiro passo é o mais difícil. Depois, é hábito.",a:""},
-  {q:"Quem entende de juros os recebe. Quem não entende os paga.",a:""},
-  {q:"Dinheiro parado perde poder. Dinheiro investido multiplica.",a:""},
-  {q:"Viva abaixo do seu padrão e invista a diferença.",a:""},
-  {q:"A paz financeira não é ausência de problemas, é presença de recursos.",a:""},
-  {q:"Quanto mais você espera para começar a poupar, mais caro fica.",a:""},
-  {q:"O verdadeiro luxo é ter escolha.",a:""},
-  {q:"Enriqueça devagar para não empobrecer rápido.",a:""},
-  {q:"Transforme cada crise em aprendizado e cada aprendizado em riqueza.",a:""},
-  {q:"Orçamento é liberdade vestida de números.",a:""},
-  {q:"O dinheiro que você poupa hoje é a segurança que você terá amanhã.",a:""},
-  {q:"Consciência é o primeiro ativo do investidor.",a:""},
-  {q:"Quem sabe para onde vai o dinheiro, sabe para onde vai a vida.",a:""},
-  {q:"Felicidade financeira é proporcional à clareza dos seus objetivos.",a:""},
-  {q:"Economize primeiro, gaste o restante. Nunca o contrário.",a:""},
-  {q:"O melhor investimento é aquele que você entende.",a:""},
-  {q:"Tranquilidade é o maior dividendo que o dinheiro pode pagar.",a:""},
-  {q:"Não existem atalhos para a riqueza genuína.",a:""}
+  {q:"Não deseje que fosse mais fácil. Deseje ser melhor.",a:"Jim Rohn"},
+  {q:"O sucesso é a soma de pequenos esforços repetidos dia após dia.",a:"Robert Collier"},
+  {q:"Ativos colocam dinheiro no seu bolso. Passivos tiram dinheiro do seu bolso.",a:"Robert Kiyosaki"},
+  {q:"Os ricos não trabalham pelo dinheiro. Fazem o dinheiro trabalhar para eles.",a:"Robert Kiyosaki"},
+  {q:"Você precisa ter controle do seu dinheiro, ou a falta dele vai controlar você para sempre.",a:"Dave Ramsey"},
+  {q:"Ganhe 20 e gaste 19,99: felicidade. Ganhe 20 e gaste 20,01: miséria.",a:"Charles Dickens, adaptado"},
+  {q:"Grão a grão, a galinha enche o papo.",a:"Provérbio popular"},
+  {q:"Devagar se vai ao longe.",a:"Provérbio popular"},
+  {q:"O barato sai caro.",a:"Provérbio popular"}
 ];
 
 function getDailyQuote(){
@@ -873,6 +804,7 @@ function callAI(text){
       {cat:"lazer",words:["cinema","teatro","show","netflix","spotify","streaming","viagem","hotel","passeio","praia","parque","jogo","game","bar","balada","festa","churrasco","piscina","serie"]},
       {cat:"transporte",words:["oficina","mecanico","funilaria","borracheiro","autocentro","auto center","troca de oleo","revisao","freio","bateria do carro","pneu","alignment","alinhamento","balanceamento","retifica"]},
       {cat:"moradia",words:["geladeira","fogao","sofa","movel","moveis","eletrodomestico","cama","colchao","maquina de lavar","aluguel","condominio","iptu","agua","luz","energia","gas","internet","telefone","celular","manutencao","reforma"]},
+      {cat:"pets",words:["racao","pet shop","petshop","veterinario","veterinaria","banho e tosa","tosa","vacina do cachorro","vacina do gato","areia do gato","coleira","casa de racao"]},
       {cat:"educacao",words:["escola","faculdade","curso","livro","material","mensalidade","matricula","jiu jitsu","jiu-jitsu","ingles","idioma","apostila"]},
       {cat:"vestuario",words:["roupa","sapato","tenis","blusa","calca","vestido","camisa","shorts","moda","calcado"]},
       {cat:"servicos",words:["cabelo","barbearia","salao","manicure","servico","reparo","conserto","faxina","diarista","mecanico","pintura","eletricista"]},
@@ -2248,7 +2180,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212152121';
+const VERSAO_APP = '20261212152753';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -4028,6 +3960,8 @@ const Q_PLACES = [
   {id:'restaurante',label:'Restaurante', icon:'🍽️'},
   {id:'conveniencia',label:'Conveniência',icon:'🏪'},
   {id:'supermercado',label:'Supermercado',icon:'🛒'},
+  {id:'shopping',   label:'Shopping',    icon:'🛍️'},
+  {id:'racao',      label:'Casa de ração',icon:'🐾'},
 ];
 const Q_PAYS = [
   {id:'dinheiro', label:'Dinheiro', icon:'💵'},
@@ -4242,6 +4176,7 @@ async function handleQuickSubmit(){
     oficina:'transporte', transporte:'transporte', farmacia:'saude',
     lazer:'lazer', vestuario:'vestuario', moradia:'moradia',
     educacao:'educacao', servicos:'servicos', outros:'outros',
+    racao:'pets', shopping:'outros',
   };
   const category = catMap[_qPlace] || 'outros';
 
@@ -5897,6 +5832,7 @@ function categoriaPorTexto(d){
     ['educacao', /escola|colegio|faculdade|universid|curso|livrar|udemy|alura|mensalidade/],
     ['lazer', /netflix|spotify|disney|prime video|hbo|globoplay|youtube|cinema|ingresso|show|steam|playstation|xbox|viagem|hotel|airbnb/],
     ['vestuario', /renner|riachuelo|c&a|cea |zara|shein|calcad|sapat|roupa|moda|centauro|netshoes/],
+    ['pets', /petz|cobasi|pet ?shop|racao|veterin|agropec|banho e tosa/],
     ['servicos', /salao|barbear|lavander|assinatura|seguro|tarifa|anuidade|cartorio|correios/]
   ];
   for(const [cat, re] of regras) if(re.test(t)) return cat;
@@ -6975,7 +6911,9 @@ function imagemFraseDoDia(){
   const ya = y0 + bloco + 110;
   if(dq.a){ x.fillStyle = '#2ee6ad'; x.fillRect(M, ya - 12, 44, 4); x.fillStyle = '#8fd9c0'; x.font = F(600, 38); x.fillText(dq.a, M + 64, ya); }
   // fora da faixa de baixo que o Instagram cobre com a caixa de resposta
-  x.globalAlpha = .38; x.fillStyle = '#ffffff'; x.font = F(600, 30); x.textAlign = 'center'; x.fillText('flowcents.com.br', W / 2, H - 340); x.globalAlpha = 1;
+  x.globalAlpha = .5; x.font = F(700, 36); x.textAlign = 'left';
+  { const w1 = x.measureText('Flow').width, w2 = x.measureText('Cents').width, x0 = W / 2 - (w1 + w2) / 2; x.fillStyle = '#ffffff'; x.fillText('Flow', x0, H - 360); x.fillStyle = '#2ee6ad'; x.fillText('Cents', x0 + w1, H - 360); }
+  x.globalAlpha = .32; x.fillStyle = '#ffffff'; x.font = F(500, 22); x.textAlign = 'center'; x.fillText('flowcents.com.br', W / 2, H - 320); x.globalAlpha = 1;
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
   _fraseArq = new File([blob], 'Frase do dia.png', { type: 'image/png' });
   return _fraseArq;
