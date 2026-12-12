@@ -2192,7 +2192,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212134912';
+const VERSAO_APP = '20261212140229';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -6798,7 +6798,7 @@ function limparComprados(){ state.settings.compras = listaCompras().filter(x => 
 async function fecharCompra(){
   const feitos = listaCompras().filter(x => x.ok);
   if(!feitos.length){ mostrarAviso('Marque o que você comprou primeiro', '#f59e0b'); return; }
-  const txt = await pedirValor('Quanto deu a compra?');
+  const txt = await pedirValor('Quanto deu a compra?\nSe tiver a nota, use "Ler a nota" e o app pega tudo sozinho.');
   if(txt === null) return;
   const v = parseFloat(txt.replace(/[^\d,.-]/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',', '.'));
   if(!(v > 0)){ alert('Não entendi o valor.'); return; }
@@ -6806,13 +6806,283 @@ async function fecharCompra(){
     .then(() => { state.settings.compras = listaCompras().filter(x => !x.ok); salvarCompras(false); mostrarAviso('Compra lançada: ' + BRL(v), '#00e09e', 3000); })
     .catch(e => { registrarErro('compras: lançar', e); mostrarAviso('Não consegui lançar a compra', '#f59e0b'); });
 }
+
+// ── Nota do supermercado ───────────────────────────────────────────────
+// O QR do cupom (NFC-e) aponta para a nota na Sefaz. O app lê o QR, o script
+// do suporte busca a página e devolve mercado, itens e total. Os preços ficam
+// guardados por mercado, para a lista dizer onde cada coisa saiu mais barata.
+const ABREV_PROD = { BISC:'BISCOITO', BISCT:'BISCOITO', CR:'CREME', REFRIG:'REFRIGERANTE', REF:'REFRIGERANTE', TRAD:'TRADICIONAL', INT:'INTEGRAL', DESNAT:'DESNATADO', CAFE:'CAFE', ACUC:'ACUCAR', ACUCAR:'ACUCAR', FEIJ:'FEIJAO', MARG:'MARGARINA', DET:'DETERGENTE', SAB:'SABAO', AMAC:'AMACIANTE', PAP:'PAPEL', HIG:'HIGIENICO', LT:'L', GR:'G', LTS:'L', PCT:'', UN:'', UND:'', PC:'', TP:'', C:'' };
+function normProd(n){
+  return String(n || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/(\d)[,.](\d)/g, '$1$2').replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\b(\d+)\s*(KG|G|GR|ML|L|LT|LTS)\b/g, (m, a, b) => a + (ABREV_PROD[b] != null ? ABREV_PROD[b] : b))
+    .split(/\s+/).map(w => ABREV_PROD[w] != null ? ABREV_PROD[w] : w).filter(w => w.length > 1 || /\d/.test(w)).join(' ').trim();
+}
+function tamanhoProd(k){ const m = k.match(/\b\d+(KG|G|ML|L)\b/); return m ? m[0] : ''; }
+function parecidoProd(a, b){
+  if(a === b) return 1;
+  const ta = tamanhoProd(a), tb = tamanhoProd(b);
+  if(ta !== tb) return 0;
+  const A = new Set(a.split(' ')), B = new Set(b.split(' '));
+  let comum = 0; A.forEach(w => { if(B.has(w)) comum++; });
+  return comum / (A.size + B.size - comum);
+}
+function mercadosCompra(){ return state.settings.mercados || (state.settings.mercados = {}); }
+function precosCompra(){ return state.settings.precos || (state.settings.precos = {}); }
+function notasCompra(){ return state.settings.notasCompra || (state.settings.notasCompra = []); }
+function nomeMercado(cnpj){ const m = mercadosCompra()[cnpj]; return m ? (m.nome || m.razao) : 'outro mercado'; }
+function tituloNome(t){
+  return String(t || '').replace(/\s+(LTDA|ME|EPP|EIRELI|S\.?\/?A\.?)\.?\s*$/i, '').toLowerCase()
+    .replace(/(^|[\s(\/-])(\S)/g, (m, a, c) => a + c.toUpperCase())
+    .replace(/\b(\d+)(Kg|G|Ml|L|Un)\b/g, (m, n, u) => n + (u === 'L' ? 'L' : u.toLowerCase())).replace(/\b(De|Da|Do|Em|E)\b/g, w => w.toLowerCase()).trim();
+}
+
+function guardarPrecosNota(nota){
+  const pr = precosCompra();
+  nota.itens.forEach(i => {
+    const k = normProd(i.nome); if(!k || !(i.unit > 0)) return;
+    const e = pr[k] || (pr[k] = { n: i.nome, m: {} });
+    const ant = e.m[nota.cnpj];
+    if(!ant || ant[1] <= nota.data) e.m[nota.cnpj] = [Math.round(i.unit * 100) / 100, nota.data];
+  });
+  // Teto: os 900 produtos vistos mais recentemente.
+  const ks = Object.keys(pr);
+  if(ks.length > 900){
+    const ult = k => Object.values(pr[k].m).reduce((d, x) => x[1] > d ? x[1] : d, '');
+    ks.sort((a, b) => ult(a) < ult(b) ? -1 : 1).slice(0, ks.length - 900).forEach(k => delete pr[k]);
+  }
+}
+// Onde um item da lista (do jeito que a pessoa escreveu) saiu mais barato.
+function dicaPrecoItem(texto){
+  const q = normProd(texto).split(' ').filter(w => w.length > 2);
+  if(!q.length) return null;
+  const pr = precosCompra(); let melhor = null;
+  Object.keys(pr).forEach(k => {
+    const ws = k.split(' ');
+    if(!q.every(w => ws.some(x => x.startsWith(w)))) return;
+    Object.entries(pr[k].m).forEach(([cnpj, [p, d]]) => { if(!melhor || p < melhor.p) melhor = { p, d, cnpj, n: pr[k].n }; });
+  });
+  return melhor;
+}
+// Produtos comprados nos dois mercados, com o preço de cada um.
+function compararMercados(a, b){
+  const pr = precosCompra(), dif = state.settings.prodDiferentes || {};
+  const soA = [], soB = [], pares = [];
+  Object.keys(pr).forEach(k => { const m = pr[k].m; if(m[a] && m[b]) pares.push({ k, n: pr[k].n, pa: m[a][0], pb: m[b][0], igual: true }); else if(m[a]) soA.push(k); else if(m[b]) soB.push(k); });
+  // Nomes diferentes para o mesmo produto: marca e peso iguais e quase todas as palavras.
+  const usadosB = new Set();
+  soA.forEach(ka => {
+    let achou = null, nota = 0;
+    soB.forEach(kb => { if(usadosB.has(kb) || dif[ka + '|' + kb]) return; const s = parecidoProd(ka, kb); if(s >= 0.6 && s > nota){ nota = s; achou = kb; } });
+    if(achou){ usadosB.add(achou); pares.push({ k: ka, k2: achou, n: pr[ka].n, n2: pr[achou].n, pa: pr[ka].m[a][0], pb: pr[achou].m[b][0], igual: false }); }
+  });
+  const sa = pares.reduce((s, x) => s + x.pa, 0), sb = pares.reduce((s, x) => s + x.pb, 0);
+  return { pares, sa, sb };
+}
+function naoEhOMesmo(ka, kb){
+  const d = state.settings.prodDiferentes || (state.settings.prodDiferentes = {});
+  d[ka + '|' + kb] = 1; salvarCompras(false);
+}
+
+// Leitor do QR: câmera ao vivo, foto da nota ou link colado.
+let _jsqr = null;
+function carregarJsQR(){
+  if(window.jsQR) return Promise.resolve(window.jsQR);
+  if(_jsqr) return _jsqr;
+  _jsqr = new Promise((ok, falha) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';
+    s.onload = () => ok(window.jsQR); s.onerror = () => { _jsqr = null; falha(new Error('jsqr')); };
+    document.head.appendChild(s);
+  });
+  return _jsqr;
+}
+async function lerQRDeImagem(fonte, w, h){
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(fonte, 0, 0, w, h);
+  if('BarcodeDetector' in window){
+    try{ const r = await new BarcodeDetector({ formats: ['qr_code'] }).detect(c); if(r && r[0]) return r[0].rawValue; }catch(e){}
+  }
+  const jsQR = await carregarJsQR();
+  const d = ctx.getImageData(0, 0, w, h);
+  const r = jsQR(d.data, w, h, { inversionAttempts: 'attemptBoth' });
+  return r ? r.data : null;
+}
+function abrirLeitorNota(){
+  return new Promise(resolve => {
+    document.getElementById('leitorNota')?.remove();
+    const t = document.createElement('div'); t.id = 'leitorNota';
+    t.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:#05080f;display:flex;flex-direction:column;color:#e8edf5;font-family:inherit;';
+    t.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 16px 10px;">
+        <div style="font-weight:700;font-size:16px;">Aponte para o QR da nota</div>
+        <button id="lnFechar" style="background:none;border:0;color:#8892a4;font-size:26px;cursor:pointer;">×</button>
+      </div>
+      <div style="position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+        <video id="lnVideo" playsinline muted style="width:100%;height:100%;object-fit:cover;"></video>
+        <div style="position:absolute;width:62vw;max-width:280px;aspect-ratio:1;border:3px solid #00e09e;border-radius:18px;box-shadow:0 0 0 9999px rgba(0,0,0,.45);"></div>
+        <div id="lnMsg" style="position:absolute;bottom:16px;left:16px;right:16px;text-align:center;font-size:13px;color:#cfd6e2;">O QR fica no rodapé do cupom, logo abaixo da chave de acesso.</div>
+      </div>
+      <div style="padding:14px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;">
+        <label class="btn btn-secondary" style="text-align:center;cursor:pointer;">📷 Usar uma foto da nota<input id="lnFoto" type="file" accept="image/*" style="display:none;"></label>
+        <div style="display:flex;gap:8px;"><input id="lnLink" class="input" placeholder="ou cole aqui o link da nota" style="flex:1;"><button id="lnLinkOk" class="btn btn-primary" style="width:auto;padding:0 16px;">OK</button></div>
+      </div>`;
+    document.body.appendChild(t);
+    const video = t.querySelector('#lnVideo'), msg = t.querySelector('#lnMsg');
+    let stream = null, vivo = true;
+    const fim = v => { vivo = false; try{ stream && stream.getTracks().forEach(x => x.stop()); }catch(e){} t.remove(); resolve(v); };
+    t.querySelector('#lnFechar').onclick = () => fim(null);
+    t.querySelector('#lnLinkOk').onclick = () => { const v = t.querySelector('#lnLink').value.trim(); if(v) fim(v); };
+    t.querySelector('#lnFoto').onchange = async e => {
+      const f = e.target.files && e.target.files[0]; if(!f) return;
+      msg.textContent = 'Procurando o QR na foto...';
+      try{
+        const img = await createImageBitmap(f);
+        let achou = null;
+        for(const lado of [1600, 1100, 2400, 800]){
+          const k = Math.min(1, lado / Math.max(img.width, img.height));
+          achou = await lerQRDeImagem(img, Math.round(img.width * k), Math.round(img.height * k));
+          if(achou) break;
+        }
+        if(achou) fim(achou); else msg.textContent = 'Não achei o QR nessa foto. Chegue mais perto, com o QR inteiro e nítido.';
+      }catch(err){ msg.textContent = 'Não consegui abrir essa foto.'; }
+    };
+    if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }).then(s => {
+        if(!vivo){ s.getTracks().forEach(x => x.stop()); return; }
+        stream = s; video.srcObject = s; video.play().catch(() => {});
+        const passo = async () => {
+          if(!vivo) return;
+          if(video.videoWidth){
+            const k = Math.min(1, 900 / video.videoWidth);
+            try{ const r = await lerQRDeImagem(video, Math.round(video.videoWidth * k), Math.round(video.videoHeight * k)); if(r){ fim(r); return; } }catch(e){}
+          }
+          setTimeout(passo, 250);
+        };
+        passo();
+      }).catch(() => { msg.textContent = 'Sem acesso à câmera. Use uma foto da nota ou cole o link.'; });
+    } else msg.textContent = 'Este navegador não abre a câmera aqui. Use uma foto da nota ou cole o link.';
+  });
+}
+async function buscarNota(url){
+  if(MODO_DEMO) return notaDeDemonstracao();
+  const r = await fetch(URL_RELATO + '?acao=nfce', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ url }) });
+  return await r.json();
+}
+async function lerNotaCompra(){
+  const url = MODO_DEMO ? 'demo' : await abrirLeitorNota();
+  if(!url) return;
+  if(!/^https?:\/\/[^\s]+\.gov\.br\//i.test(url) && !MODO_DEMO){ alert('Esse QR não é de uma nota fiscal. Procure o QR no rodapé do cupom do mercado.'); return; }
+  mostrarAviso('Buscando a nota na Sefaz...', '#4f9eff', 8000);
+  let nota;
+  try{ nota = await buscarNota(url); }catch(e){ registrarErro('nota: buscar', e); nota = { ok: false, erro: 'rede' }; }
+  if(!nota || !nota.ok){
+    const m = { endereco: 'Esse QR não é de uma nota fiscal.', layout: 'Ainda não sei ler as notas desse estado. Lance o valor pelo "Terminei".', sefaz: 'A Sefaz não respondeu agora. Tente de novo em alguns minutos.', limite: 'Muitas notas lidas nesta hora. Tente daqui a pouco.', rede: 'Sem internet para buscar a nota agora.' }[nota && nota.erro] || 'Não consegui ler essa nota.';
+    mostrarAviso(m, '#f59e0b', 5000); return;
+  }
+  const ja = notasCompra().find(n => n.id === nota.chave);
+  if(ja){ mostrarAviso('Essa nota já foi lançada em ' + ja.d.split('-').reverse().join('/') + '.', '#f59e0b', 5000); return; }
+  revisarNota(nota);
+}
+function revisarNota(nota){
+  document.getElementById('caixaNota')?.remove();
+  const conhecido = mercadosCompra()[nota.cnpj];
+  const apelido = conhecido ? conhecido.nome : '';
+  const t = document.createElement('div'); t.id = 'caixaNota';
+  t.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;';
+  const linhas = nota.itens.map(i => `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(255,255,255,.05);font-size:13px;"><span style="color:#cfd6e2;">${i.qtd !== 1 ? String(i.qtd).replace('.', ',') + ' × ' : ''}${escCli(tituloNome(i.nome))}</span><span style="white-space:nowrap;">${BRL(i.valor)}</span></div>`).join('');
+  t.innerHTML = `<div style="width:100%;max-width:520px;max-height:88vh;overflow:auto;background:#0d1525;border:1px solid rgba(255,255,255,.1);border-bottom:none;border-radius:22px 22px 0 0;padding:20px 18px calc(22px + env(safe-area-inset-bottom));color:#e8edf5;">
+    <div style="font-size:12px;letter-spacing:1px;color:#00e09e;font-weight:700;">NOTA LIDA</div>
+    <div style="font-size:26px;font-weight:800;margin:4px 0 2px;">${BRL(nota.total)}</div>
+    <div class="muted small">${nota.itens.length} ${nota.itens.length > 1 ? 'itens' : 'item'} · ${nota.data.split('-').reverse().join('/')}${nota.pagamento ? ' · ' + escCli(nota.pagamento) : ''}</div>
+    <div style="margin:16px 0 6px;font-size:13px;font-weight:700;">${conhecido ? 'Mercado' : 'Como você chama esse mercado?'}</div>
+    <input id="cnApelido" class="input" maxlength="40" value="${escCli(apelido)}" placeholder="${escCli(tituloNome(nota.mercado))}">
+    <div class="muted small" style="margin-top:4px;">Na nota aparece ${escCli(nota.mercado)}${nota.cidade ? ', ' + escCli(tituloNome(nota.cidade)) : ''}.</div>
+    <details style="margin-top:14px;"><summary style="cursor:pointer;font-size:13px;color:#4f9eff;">Ver os itens</summary>${linhas}</details>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:14px;font-size:14px;"><input id="cnLancar" type="checkbox" checked style="width:20px;height:20px;accent-color:#00e09e;"> Lançar o gasto de ${BRL(nota.total)}</label>
+    <div style="display:flex;gap:8px;margin-top:16px;">
+      <button id="cnNao" class="btn btn-secondary" style="flex:1;">Cancelar</button>
+      <button id="cnOk" class="btn btn-primary" style="flex:1;">Salvar</button>
+    </div></div>`;
+  document.body.appendChild(t);
+  t.querySelector('#cnNao').onclick = () => t.remove();
+  t.addEventListener('click', e => { if(e.target === t) t.remove(); });
+  t.querySelector('#cnOk').onclick = async () => {
+    const nome = (t.querySelector('#cnApelido').value.trim() || tituloNome(nota.mercado)).slice(0, 40);
+    const lancar = t.querySelector('#cnLancar').checked;
+    t.remove();
+    salvarNotaCompra(nota, nome, lancar);
+  };
+}
+async function salvarNotaCompra(nota, nome, lancar){
+  mercadosCompra()[nota.cnpj] = { nome, razao: nota.mercado };
+  guardarPrecosNota(nota);
+  const ns = notasCompra();
+  ns.unshift({ id: nota.chave, m: nota.cnpj, d: nota.data, t: nota.total, q: nota.itens.length });
+  if(ns.length > 60) ns.length = 60;
+  // Sai da lista o que foi marcado e o que a nota mostra que foi comprado.
+  const naNota = nota.itens.map(i => normProd(i.nome));
+  state.settings.compras = listaCompras().filter(x => {
+    if(x.ok) return false;
+    const q = normProd(x.nome).split(' ').filter(w => w.length > 2);
+    return !(q.length && naNota.some(k => q.every(w => k.split(' ').some(p => p.startsWith(w)))));
+  });
+  salvarCompras(false);
+  if(!lancar){ mostrarAviso('Preços do ' + nome + ' guardados', '#00e09e', 3000); return; }
+  try{
+    await saveTx({ type:'expense', value: nota.total, description: 'Mercado: ' + nome, category:'alimentacao', paymentMethod:null, date: nota.data || todayStr(), time: nowTimeStr(), valid:true });
+    mostrarAviso('Compra no ' + nome + ' lançada: ' + BRL(nota.total), '#00e09e', 3500);
+  }catch(e){ registrarErro('nota: lançar', e); mostrarAviso('Os preços foram guardados, mas o gasto não foi lançado', '#f59e0b', 5000); }
+}
+
+function renderComparacaoMercados(){
+  const ms = Object.keys(mercadosCompra()).filter(c => Object.values(precosCompra()).some(p => p.m[c]));
+  if(ms.length < 2) return '';
+  // Os dois mercados com mais notas vêm primeiro.
+  const contagem = c => notasCompra().filter(n => n.m === c).length;
+  ms.sort((a, b) => contagem(b) - contagem(a));
+  let [a, b] = state.compararPar && ms.includes(state.compararPar[0]) && ms.includes(state.compararPar[1]) ? state.compararPar : [ms[0], ms[1]];
+  const r = compararMercados(a, b);
+  const opc = sel => ms.map(c => `<option value="${c}" ${c === sel ? 'selected' : ''}>${escCli(nomeMercado(c))}</option>`).join('');
+  let resumo = '<p class="muted small" style="margin:10px 0 0;">Ainda não há produto comprado nos dois. Leia mais uma nota de cada e a comparação aparece.</p>';
+  if(r.pares.length){
+    const d = r.sa - r.sb, pct = Math.abs(d) / Math.max(r.sa, r.sb) * 100;
+    const barato = d > 0 ? b : a;
+    resumo = Math.abs(d) < 0.01
+      ? `<p style="margin:12px 0 4px;font-size:15px;">Empate nos ${r.pares.length} produtos que você comprou nos dois.</p>`
+      : `<p style="margin:12px 0 4px;font-size:15px;"><b style="color:#00e09e;">${escCli(nomeMercado(barato))}</b> saiu <b>${pct.toFixed(0)}% mais barato</b> nos ${r.pares.length} ${r.pares.length > 1 ? 'produtos' : 'produto'} que você comprou nos dois.</p>
+         <p class="muted small" style="margin:0 0 8px;">Mesma cesta: ${BRL(r.sa)} no ${escCli(nomeMercado(a))} e ${BRL(r.sb)} no ${escCli(nomeMercado(b))}.</p>`;
+    resumo += r.pares.sort((x, y) => Math.abs(y.pa - y.pb) - Math.abs(x.pa - x.pb)).slice(0, 12).map(x => `
+      <div style="padding:8px 0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;">
+        <div style="color:#cfd6e2;">${escCli(tituloNome(x.n))}</div>
+        ${x.igual ? '' : `<div class="muted small">no outro: ${escCli(tituloNome(x.n2))} · <a href="#" onclick="naoEhOMesmo('${x.k}','${x.k2}');return false;" style="color:#ff4d6d;">não é o mesmo</a></div>`}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:3px;"><span style="${x.pa < x.pb ? 'color:#00e09e;font-weight:700;' : 'color:#8892a4;'}">${escCli(nomeMercado(a))} ${BRL(x.pa)}</span><span style="${x.pb < x.pa ? 'color:#00e09e;font-weight:700;' : 'color:#8892a4;'}">${escCli(nomeMercado(b))} ${BRL(x.pb)}</span></div>
+      </div>`).join('');
+  }
+  return `<div class="card">
+    <div class="section-title">⚖️ COMPARAR MERCADOS</div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <select class="input" style="flex:1;" onchange="state.compararPar=[this.value, state.compararPar ? state.compararPar[1] : '${b}'];render();">${opc(a)}</select>
+      <span class="muted small">×</span>
+      <select class="input" style="flex:1;" onchange="state.compararPar=[state.compararPar ? state.compararPar[0] : '${a}', this.value];render();">${opc(b)}</select>
+    </div>
+    ${resumo}
+  </div>`;
+}
 function renderCompras(){
   const l = listaCompras(), falta = l.filter(x => !x.ok), feitos = l.filter(x => x.ok);
-  const linha = i => `<div style="display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.06);">
+  const linha = i => {
+    const dica = !i.ok ? dicaPrecoItem(i.nome) : null;
+    return `<div style="display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid rgba(255,255,255,.06);">
       <input type="checkbox" ${i.ok ? 'checked' : ''} onchange="marcarCompra('${i.id}')" style="width:22px;height:22px;accent-color:#00e09e;cursor:pointer;flex-shrink:0;">
-      <span onclick="marcarCompra('${i.id}')" style="flex:1;min-width:0;font-size:15px;cursor:pointer;color:${i.ok ? '#6b7a92' : '#fff'};${i.ok ? 'text-decoration:line-through;' : ''}">${escCli(i.nome)}</span>
+      <span onclick="marcarCompra('${i.id}')" style="flex:1;min-width:0;cursor:pointer;">
+        <span style="display:block;font-size:15px;color:${i.ok ? '#6b7a92' : '#fff'};${i.ok ? 'text-decoration:line-through;' : ''}">${escCli(i.nome)}</span>
+        ${dica ? `<span style="display:block;font-size:12px;color:#8892a4;margin-top:2px;">💡 ${BRL(dica.p)} no ${escCli(nomeMercado(dica.cnpj))}, em ${dica.d.split('-').reverse().slice(0, 2).join('/')}</span>` : ''}
+      </span>
       <button class="fixed-btn fixed-btn-del" onclick="removerCompra('${i.id}')">🗑️</button>
     </div>`;
+  };
+  const nNotas = notasCompra().length;
   return `
   <h2 style="font-size:18px;font-weight:700;margin-bottom:4px;">Lista de compras</h2>
   <p class="muted small" style="margin-bottom:16px;">Uma lista só para a casa. Quem mora junto vê a mesma.</p>
@@ -6830,9 +7100,15 @@ function renderCompras(){
   ${feitos.length ? `<div class="card">
     <div class="section-title">✓ NO CARRINHO · ${feitos.length}</div>
     ${feitos.map(linha).join('')}
-    <button class="btn btn-primary" style="margin-top:14px;" onclick="fecharCompra()">Terminei: lançar o valor da compra</button>
+    <button class="btn btn-primary" style="margin-top:14px;" onclick="lerNotaCompra()">🧾 Terminei: ler a nota da compra</button>
+    <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px;" onclick="fecharCompra()">Sem nota: digitar o valor</button>
     <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px;" onclick="limparComprados()">Só tirar os marcados da lista</button>
-  </div>` : ''}
+  </div>` : `<div class="card">
+    <div class="section-title">🧾 NOTA DO MERCADO</div>
+    <p class="muted small" style="margin:0 0 12px;">Leia o QR do cupom: o app lança o gasto, guarda o preço de cada item e passa a comparar os mercados.${nNotas ? ' ' + nNotas + (nNotas > 1 ? ' notas lidas até agora.' : ' nota lida até agora.') : ''}</p>
+    <button class="btn btn-primary" onclick="lerNotaCompra()">Ler a nota</button>
+  </div>`}
+  ${renderComparacaoMercados()}
   `;
 }
 
@@ -7484,7 +7760,7 @@ async function setupPushNotifications(){
 // compara três versões: a última que este aparelho viu na nuvem (base), a
 // deste aparelho (local) e a que está na nuvem agora. Só o que mudou aqui
 // é levado; o que o parceiro mudou lá é mantido.
-const CAMPOS_CASA = ['fixedExpenses','paidValores','paidEm','compras','faturaAjuste','investimentos','metas','modoPro','clientes','clientesPagos','agenda','profissao','termoPro','cards','paidFixed'];
+const CAMPOS_CASA = ['fixedExpenses','paidValores','paidEm','compras','mercados','precos','notasCompra','prodDiferentes','faturaAjuste','investimentos','metas','modoPro','clientes','clientesPagos','agenda','profissao','termoPro','cards','paidFixed'];
 function _J(v){ return JSON.stringify(v === undefined ? null : v); }
 function _ehObj(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
 function _chaveItem(x){ if(!_ehObj(x)) return undefined; const k = x.id != null ? x.id : (x.nome != null ? x.nome : x.name); return k == null ? undefined : String(k); }
@@ -7543,7 +7819,7 @@ function mesclar3(base, local, nuvem){
   return local;   // valor simples mudou dos dois lados: vale o deste aparelho
 }
 
-const PADRAO_CASA = { fixedExpenses:[], paidValores:{}, paidEm:{}, compras:[], faturaAjuste:{}, investimentos:[], metas:{}, modoPro:false, clientes:[], clientesPagos:{}, agenda:[], profissao:'', termoPro:'aula', cards:[], paidFixed:{} };
+const PADRAO_CASA = { fixedExpenses:[], paidValores:{}, paidEm:{}, compras:[], mercados:{}, precos:{}, notasCompra:[], prodDiferentes:{}, faturaAjuste:{}, investimentos:[], metas:{}, modoPro:false, clientes:[], clientesPagos:{}, agenda:[], profissao:'', termoPro:'aula', cards:[], paidFixed:{} };
 function valorLocalCasa(f){
   const v = f === 'paidFixed' ? _paidFixedCloud : state.settings[f];
   return v === undefined || v === null ? PADRAO_CASA[f] : (f === 'modoPro' ? !!v : v);
@@ -8862,7 +9138,31 @@ function montarDemo(){
   for(let a = 1; a <= 3; a++) localStorage.setItem('ff_paidfixed_' + somarMes(mesAtual, -a), JSON.stringify(state.settings.fixedExpenses.map(f => f.id)));
   // Uma casa de mentira com duas pessoas, para a tela da casa ter o que mostrar.
   _casaDoc = { codigo:'CASA24', membros:['demo-1','demo-2'] };
+  montarDemoMercado(hoje);
   state.view = 'dashboard';
+}
+// Dois mercados com notas lidas, para a lista dar dica de preço e a
+// comparação ter o que mostrar. A nota "nova" é de um terceiro.
+const DEMO_PRODUTOS = [
+  ['CAFE 3 CORACOES TRADICIONAL 500G', 18.49, 16.90], ['ARROZ PARBOILIZADO CAMIL 5KG', 27.90, 25.49], ['FEIJAO CARIOCA KICALDO 1KG', 8.99, 8.29],
+  ['LEITE INTEGRAL ITALAC 1L', 5.49, 4.99], ['ACUCAR CRISTAL ALEGRE 2KG', 9.98, 10.49], ['OLEO DE SOJA SOYA 900ML', 7.49, 6.89],
+  ['DETERGENTE YPE NEUTRO 500ML', 2.79, 2.49], ['PAPEL HIGIENICO NEVE 12UN', 21.90, 19.90], ['BISC. MAIZENA PILAR 307G', 4.99, 4.59],
+  ['MARGARINA QUALY 500G', 9.49, 8.99], ['MACARRAO ESPAGUETE VITARELLA 500G', 4.29, 3.99], ['SABAO EM PO OMO 1,6KG', 32.90, 29.90]
+];
+function notaDeDemonstracao(){
+  const d = new Date(); const iso = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  const itens = [['CAFE 3 CORACOES TRAD 500G', 1, 15.98], ['ARROZ PARBOILIZADO CAMIL 5KG', 1, 24.90], ['LEITE INT ITALAC 1L', 6, 4.79], ['FEIJAO CARIOCA KICALDO 1KG', 2, 7.99], ['DETERGENTE YPE NEUTRO 500ML', 3, 2.39], ['BANANA PRATA KG', 1.25, 5.98]]
+    .map(([nome, qtd, unit]) => ({ nome, cod: '', qtd, un: 'UN', unit, valor: Math.round(qtd * unit * 100) / 100 }));
+  return { ok: true, mercado: 'ATACADAO S.A.', cnpj: '75315333000109', cidade: 'MACEIO', data: iso, pagamento: 'Cartão de Débito', chave: 'DEMO' + Date.now(), itens, total: Math.round(itens.reduce((s, i) => s + i.valor, 0) * 100) / 100 };
+}
+function montarDemoMercado(hoje){
+  const dia = n => { const d = new Date(hoje); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+  const A = '35763257000341', B = '06057223000171';
+  state.settings.mercados = { [A]: { nome: 'Unibem', razao: 'MACIEL BARBOSA DUARTE LTDA' }, [B]: { nome: 'Assaí', razao: 'SENDAS DISTRIBUIDORA S/A' } };
+  state.settings.precos = {};
+  DEMO_PRODUTOS.forEach(([n, pa, pb]) => { state.settings.precos[normProd(n)] = { n, m: { [A]: [pa, dia(9)], [B]: [pb, dia(16)] } }; });
+  state.settings.notasCompra = [ { id: 'demo1', m: A, d: dia(9), t: 412.37, q: 38 }, { id: 'demo2', m: B, d: dia(16), t: 538.10, q: 51 } ];
+  state.settings.compras = [ { id: 'cp_d1', nome: 'Café', ok: false }, { id: 'cp_d2', nome: 'Arroz', ok: false }, { id: 'cp_d3', nome: 'Leite', ok: false }, { id: 'cp_d4', nome: 'Feijão', ok: false }, { id: 'cp_d5', nome: 'Detergente', ok: false }, { id: 'cp_d6', nome: 'Banana', ok: false } ];
 }
 
 function faixaDemo(){
