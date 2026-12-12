@@ -164,8 +164,11 @@ async function processUser(uid, data, now){
   const [anoBR, mesBR, diaBR] = br.split('-');
   const extras = new Set();
 
+  // Avisos que a pessoa desligou nos Ajustes do app.
+  const off = new Set(Array.isArray(data.avisosOff) ? data.avisosOff : []);
+
   // Aniversário de quem usa o app.
-  if(typeof data.nascimento === 'string' && data.nascimento.slice(5) === `${mesBR}-${diaBR}`){
+  if(!off.has('aniversario') && typeof data.nascimento === 'string' && data.nascimento.slice(5) === `${mesBR}-${diaBR}`){
     const nome = String(data.nome || '').trim().split(/\s+/)[0];
     (await sendPush(tokens, {
       titulo: `🎂 Feliz aniversário${nome ? ', ' + nome : ''}!`,
@@ -174,7 +177,7 @@ async function processUser(uid, data, now){
   }
 
   // Modo profissional: quem vence hoje, quem atrasou e quem faz anos.
-  if(fonte.modoPro && Array.isArray(fonte.clientes) && fonte.clientes.length){
+  if(!off.has('clientes') && fonte.modoPro && Array.isArray(fonte.clientes) && fonte.clientes.length){
     const mk = `${anoBR}-${mesBR}`, hoje = Number(diaBR);
     const ultimo = new Date(Number(anoBR), Number(mesBR), 0).getDate();
     const pagos = (fonte.clientesPagos || {})[mk] || {};
@@ -210,7 +213,7 @@ async function processUser(uid, data, now){
     }
   }
   // Agenda do dia, para quem usa o modo profissional.
-  if(fonte.modoPro && Array.isArray(fonte.agenda) && fonte.agenda.length){
+  if(!off.has('agenda') && fonte.modoPro && Array.isArray(fonte.agenda) && fonte.agenda.length){
     const iso = `${anoBR}-${mesBR}-${diaBR}`;
     const ds = new Date(Number(anoBR), Number(mesBR) - 1, Number(diaBR)).getDay();
     const diaSem = d => { const [y, m, dd] = String(d).split('-').map(Number); return new Date(y, m - 1, dd).getDay(); };
@@ -226,6 +229,7 @@ async function processUser(uid, data, now){
   }
   if(extras.size) await removeInvalidTokens(uid, extras);
 
+  if(off.has('contas')){ console.log(`  [${label}] lembretes de contas desligados.`); return; }
   const fixedExpenses = Array.isArray(fonte.fixedExpenses) ? fonte.fixedExpenses : [];
   if(!fixedExpenses.length){
     console.log(`  [${label}] nenhuma conta cadastrada (${de}).`);
@@ -375,7 +379,7 @@ async function avisarAulas(){
         const titulo = (c ? (TERMOS[d.termoPro] || 'Aula') + ' com ' + nome : nome) + ' às ' + a.hora;
         for(const u of membros.docs){
           const tokens = Array.isArray((u.data() || {}).fcmTokens) ? u.data().fcmTokens : [];
-          if(!tokens.length) continue;
+          if(!tokens.length || ((u.data() || {}).avisosOff || []).includes('aulas')) continue;
           const inval = await sendPush(tokens, { titulo, corpo: 'Começa em ' + a._falta + ' minutos.', tag: 'aula_' + a.id + '_' + iso }, label);
           await removeInvalidTokens(u.id, inval);
         }

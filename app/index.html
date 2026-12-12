@@ -1296,15 +1296,15 @@ function sincronizarFaturas(){
 function pedirValor(msg, inicial, tipo){
   return new Promise(resolve => {
     document.getElementById('caixaValor')?.remove();
-    const dia = tipo === 'dia';
+    const dia = tipo === 'dia', texto = tipo === 'texto';
     const t = document.createElement('div'); t.id = 'caixaValor';
     t.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;';
     const msgHtml = String(msg || '').split('\n').map(l => l.replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))).join('<br>');
     t.innerHTML = `<div style="width:100%;max-width:520px;background:#0d1525;border:1px solid rgba(255,255,255,.1);border-bottom:none;border-radius:22px 22px 0 0;padding:20px 18px calc(22px + env(safe-area-inset-bottom));color:#e8edf5;font-family:inherit;">
       <div style="font-size:15px;font-weight:700;line-height:1.45;margin-bottom:14px;">${msgHtml}</div>
       <div style="display:flex;align-items:center;gap:8px;background:#141f30;border:1px solid rgba(43,197,152,.35);border-radius:14px;padding:4px 14px;margin-bottom:14px;">
-        ${dia ? '' : '<span style="color:#6b7a92;font-weight:700;">R$</span>'}
-        <input id="caixaValorIn" type="text" inputmode="${dia ? 'numeric' : 'decimal'}" autocomplete="off" placeholder="${dia ? 'dia' : '0,00'}" style="flex:1;min-width:0;background:none;border:0;outline:none;color:#fff;font:700 22px Sora,sans-serif;padding:10px 0;">
+        ${dia || texto ? '' : '<span style="color:#6b7a92;font-weight:700;">R$</span>'}
+        <input id="caixaValorIn" type="text" inputmode="${texto ? 'text' : dia ? 'numeric' : 'decimal'}" autocomplete="off" placeholder="${texto ? '' : dia ? 'dia' : '0,00'}" style="flex:1;min-width:0;background:none;border:0;outline:none;color:#fff;font:700 22px Sora,sans-serif;padding:10px 0;">
       </div>
       <div style="display:flex;gap:8px;">
         <button id="caixaValorNao" class="btn btn-secondary" style="flex:1;">Cancelar</button>
@@ -1919,6 +1919,41 @@ let _audioCtx = null;
 function somLigado(){
   try{ return localStorage.getItem('ff_som') !== 'off'; }catch(e){ return true; }
 }
+// Cada som pode ser desligado sozinho, nos Ajustes.
+const SONS_ROTULO = { abertura:'Abertura do app', receita:'Dinheiro entrando', gasto:'Gasto lançado', pago:'Conta paga', tudoPago:'Mês todo pago' };
+function sonsDesligados(){ try{ return JSON.parse(localStorage.getItem('ff_sons_off') || '[]'); }catch(e){ return []; } }
+function somDesligado(ev){ return sonsDesligados().includes(ev); }
+function alternarSomEvento(ev){
+  const l = sonsDesligados(), i = l.indexOf(ev);
+  if(i >= 0) l.splice(i, 1); else l.push(ev);
+  try{ localStorage.setItem('ff_sons_off', JSON.stringify(l)); }catch(e){}
+  if(i >= 0 && somLigado()) tocarEvento(ev, () => {});
+  render();
+}
+// Avisos no celular que a pessoa pode desligar. Ficam no cadastro dela,
+// porque quem manda os avisos é o servidor.
+const AVISOS_ROTULO = [
+  { k:'contas', t:'Contas vencendo e atrasadas' },
+  { k:'aniversario', t:'Parabéns no seu aniversário' },
+  { k:'clientes', t:'Clientes do dia', pro:true },
+  { k:'agenda', t:'Agenda do dia', pro:true },
+  { k:'aulas', t:'15 minutos antes de cada horário', pro:true }
+];
+function avisosDesligados(){ return Array.isArray(state.settings.avisosOff) ? state.settings.avisosOff : []; }
+function alternarAviso(k){
+  const l = avisosDesligados().slice(), i = l.indexOf(k);
+  if(i >= 0) l.splice(i, 1); else l.push(k);
+  state.settings.avisosOff = l; saveSettings(); render();
+  const uid = _currentUser?.uid;
+  if(uid && !MODO_DEMO) _fbInit().then(fb => fb.setDoc(fb.doc(fb.db, 'users', uid), { avisosOff: l }, { merge: true })).catch(e => registrarErro('avisos: salvar', e));
+}
+function chaveLiga(ligado, onclick, rotulo){
+  return `<div onclick="${onclick}" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid rgba(255,255,255,.06);cursor:pointer;">
+    <span style="font-size:14px;color:${ligado ? '#e8edf5' : '#6b7a92'};">${rotulo}</span>
+    <span style="flex-shrink:0;width:44px;height:26px;border-radius:13px;background:${ligado ? '#00b884' : '#2a3446'};position:relative;transition:background .2s;">
+      <span style="position:absolute;top:3px;left:${ligado ? '21px' : '3px'};width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s;"></span>
+    </span></div>`;
+}
 function setSomLigado(on){
   try{ localStorage.setItem('ff_som', on ? 'on' : 'off'); }catch(e){}
 }
@@ -2104,7 +2139,7 @@ async function tocarArquivo(arquivo, vol){
 // Toca o arquivo do evento. A síntese fica como rede de segurança para o
 // caso de o arquivo não carregar, por exemplo offline na primeira vez.
 function tocarEvento(evento, fallbackSintetizado){
-  if(!somLigado()) return;
+  if(!somLigado() || somDesligado(evento)) return;
   _carregarSom(SONS[evento])
     .then(() => tocarArquivo(SONS[evento]))
     .catch(() => { try{ fallbackSintetizado(); }catch(e){} });
@@ -2169,7 +2204,7 @@ function _sintMarca(){
 // abertura e não o meio do uso.
 let _marcaTocou = false;
 async function tocarMarca(){
-  if(_marcaTocou || !somLigado()) return;
+  if(_marcaTocou || !somLigado() || somDesligado('abertura')) return;
   // Se o splash já saiu, a janela passou. Tocar agora faria a assinatura
   // entrar com o app aberto, o que é pior que silêncio. Desiste da sessão.
   if(!document.getElementById('splash')){ _marcaTocou = true; return; }
@@ -2192,7 +2227,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212140355';
+const VERSAO_APP = '20261212140701';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -3254,6 +3289,7 @@ function toggleSom(){
   const b = document.getElementById('btnSom');
   if(b) b.textContent = novo ? '🔊 Som ligado' : '🔇 Som desligado';
   if(novo) somReceita(); // amostra do som ao religar
+  render();
 }
 
 // Convite para anexar o comprovante. Não usa confirm() de propósito: ele
@@ -5965,6 +6001,8 @@ function renderSettings(){
     <div id="notifStatus" style="margin-bottom:12px;">${renderNotifStatus()}</div>
     <button class="btn btn-secondary btn-sm" style="width:100%;" onclick="requestNotifPermission()">🔔 Ativar lembretes</button>
     <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px;" onclick="checkRemindersNow()">🧪 Testar agora</button>
+    <div style="margin-top:14px;font-size:12px;font-weight:700;color:#8892a4;letter-spacing:.5px;">O QUE O CELULAR AVISA</div>
+    ${AVISOS_ROTULO.filter(a => !a.pro || state.settings.modoPro).map(a => chaveLiga(!avisosDesligados().includes(a.k), `alternarAviso('${a.k}')`, a.t)).join('')}
   </div>
 
   <div id="codigosTeste"></div>
@@ -5981,6 +6019,8 @@ function renderSettings(){
     <button id="btnSom" class="btn btn-secondary btn-sm" style="width:100%;" onclick="toggleSom()">${somLigado()?'🔊 Som ligado':'🔇 Som desligado'}</button>
     <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:8px;" onclick="testarSom()">🧪 Testar som</button>
     <p id="somDiag" class="muted small" style="margin:10px 0 0;min-height:14px;"></p>
+    ${somLigado() ? `<div style="margin-top:6px;font-size:12px;font-weight:700;color:#8892a4;letter-spacing:.5px;">CADA SOM</div>
+    ${Object.keys(SONS_ROTULO).map(ev => chaveLiga(!somDesligado(ev), `alternarSomEvento('${ev}')`, SONS_ROTULO[ev])).join('')}` : ''}
   </div>
 
   <div class="card">
@@ -6799,6 +6839,14 @@ function addCompra(){
   salvarCompras(true);
 }
 function marcarCompra(id){ const i = listaCompras().find(x => x.id === id); if(!i) return; i.ok = !i.ok; salvarCompras(false); }
+async function editarCompra(id){
+  const i = listaCompras().find(x => x.id === id); if(!i) return;
+  const novo = await pedirValor('Editar item da lista', i.nome, 'texto');
+  if(novo === null) return;
+  const n = novo.trim().slice(0, 60);
+  if(!n){ removerCompra(id); return; }
+  i.nome = n; salvarCompras(false);
+}
 function removerCompra(id){ state.settings.compras = listaCompras().filter(x => x.id !== id); salvarCompras(false); }
 function limparComprados(){ state.settings.compras = listaCompras().filter(x => !x.ok); salvarCompras(false); }
 async function fecharCompra(){
@@ -7085,6 +7133,7 @@ function renderCompras(){
         <span style="display:block;font-size:15px;color:${i.ok ? '#6b7a92' : '#fff'};${i.ok ? 'text-decoration:line-through;' : ''}">${escCli(i.nome)}</span>
         ${dica ? `<span style="display:block;font-size:12px;color:#8892a4;margin-top:2px;">💡 ${BRL(dica.p)} no ${escCli(nomeMercado(dica.cnpj))}, em ${dica.d.split('-').reverse().slice(0, 2).join('/')}</span>` : ''}
       </span>
+      <button class="fixed-btn" onclick="editarCompra('${i.id}')" aria-label="Editar">✏️</button>
       <button class="fixed-btn fixed-btn-del" onclick="removerCompra('${i.id}')">🗑️</button>
     </div>`;
   };
