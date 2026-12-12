@@ -864,13 +864,17 @@ function callAI(text){
     let category=type==="income"?"freelance":"outros";
     for(const rule of catRules){if(rule.words.some(temPalavra)){category=rule.cat;break;}}
     if(type==="income" && /\b(vendi|vendemos|venda)\b/.test(t) && category==="freelance") category="outros";
+    if(type==="income" && /\b13\s*[º°]|d[eé]cimo\s+terceiro/i.test(text)) category="salario";   // 13º é salário
     if(ehInvest) category="investimento";
     if(type==="income" && /\b(rendeu|renderam|resgatei|resgate|dividendos?)\b/.test(t)) category="investimento";
     else if(type==="income" && !["salario","freelance","investimento","outros"].includes(category)) category="outros";
     // Extrai descrição de forma inteligente — captura "o quê" e "onde" juntos
     // Ex: "gastei 50 com remédio na farmácia" → "Remédio na Farmácia"
     // Ex: "comprei sofá no shopping em 9x" → "Sofá no Shopping"
+    // Ordinais ("13º salário", "2ª parcela") não são valores: guarda antes de limpar os números
+    const ordinais = [];
     let dTmp = text
+      .replace(/\b(\d{1,2})\s*([º°ª])/g, (m, n, o) => { ordinais.push(n + (o === 'ª' ? 'ª' : 'º')); return ' qqordqq' + 'abcdefghij'[ordinais.length - 1] + ' '; })
       .replace(/\s+e\s+(?:paguei|dividi|coloquei|parcelei|ficou|foi).*$/gi, '')
       .replace(/\s+(?:no cartão|no cartao|no credito|no crédito|no débito|no debito|no pix|em dinheiro|pelo pix|à vista|a vista|em \d+\s*(?:vezes|x)|parcelei|parcelado|em vezes).*$/gi, '')
       .replace(/^(?:gastei|paguei|comprei|recebi|ganhei|fui ao|fui na|fui no|minha esposa|minha mulher)\s+/gi, '')
@@ -898,6 +902,7 @@ function callAI(text){
         .trim();
     }
     description = description.replace(/\b(pix|pagamento)\s+(?:de|do|da)\s+(?:pra|pro|para)\s+/i, '$1 para ').replace(/^pra\s+|^pro\s+/i, '');
+    description = description.replace(/qqordqq([a-j])/g, (m, k) => ordinais['abcdefghij'.indexOf(k)] || '').replace(/\s+/g, ' ').trim();
 
     // Se a descrição é só "no/na X" (sem item antes), remove a preposição: "no shopping" → "shopping"
     const onlyLocMatch = description.match(/^(?:no|na|nos|nas)\s+(.+)$/i);
@@ -916,7 +921,7 @@ function callAI(text){
     if(pixPara && description && description.toLowerCase() === pixPara[1].trim()) description = 'Pix para ' + description;
     if(/^(de|do|da|dos|das|no|na|em|um|uma|pra|pro|por|com|e|o|a)$/i.test(description || '')) description = '';
     if(description && description.length === 2 && /^[a-zà-ú]{2}$/i.test(description)) description = description.toUpperCase();   // "tv", "pc"
-    if(!description||description.length<2||/^\d|^(recebi|gastei|paguei)\b/i.test(description)) description = type === 'income' ? 'Receita' : (description && description.length >= 2 && !/^(recebi|gastei|paguei)\b/i.test(description) ? description : 'Gasto');
+    if(!description||description.length<2||/^\d(?!\d?[ºª])|^(recebi|gastei|paguei)\b/i.test(description)) description = type === 'income' ? 'Receita' : (description && description.length >= 2 && !/^(recebi|gastei|paguei)\b/i.test(description) ? description : 'Gasto');
     // ── DATAS RELATIVAS ──────────────────────────────────────
     let txDate = todayStr();
     const tDate = text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
@@ -2187,7 +2192,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212012105';
+const VERSAO_APP = '20261212121412';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
