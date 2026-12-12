@@ -55,7 +55,9 @@
 
     #app{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;}
     .header{padding:calc(env(safe-area-inset-top,14px) + 8px) 20px 10px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;background:#080c14;}
-    .logo{font-size:17px;font-weight:800;background:linear-gradient(135deg,#00e09e,#4f9eff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+    .logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:800;color:#fff;letter-spacing:-.3px;line-height:1.2;}
+    .logo img{width:26px;height:26px;border-radius:7px;display:block;}
+    .logo b{color:#2ee6ad;font-weight:800;}
     .header-badge{background:#0d1525;border:1px solid rgba(255,255,255,0.08);border-radius:20px;padding:5px 14px;color:#6b7a92;font-size:12px;cursor:pointer;border:none;}
     .content{flex:1;overflow-y:auto;padding:12px 16px 112px;}
 
@@ -1398,7 +1400,7 @@ function render(){
     </button>`;
   app.innerHTML=`
     <div class="header">
-      <span class="logo">💸 FlowCents</span>
+      <span class="logo"><img src="icon-192.png" alt="" width="26" height="26"><span>Flow<b>Cents</b></span></span>
       <div style="display:flex;align-items:center;gap:10px;">
         ${sinoHtml}
         ${avatarHtml}
@@ -2182,7 +2184,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212155248';
+const VERSAO_APP = '20261212172442';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -8732,7 +8734,7 @@ function scheduleFixedReminders(){
     if(localStorage.getItem(storageKey)) return;
     localStorage.setItem(storageKey, '1');
     const when = diff === 0 ? 'HOJE' : 'AMANHÃ';
-    const valor = f.amount ? `R$ ${f.amount.toFixed(2)}` : '';
+    const valor = f.amount ? BRL(f.amount) : '';
     try{
       const notifOpts = {
         body: `${getFunnyReminder()}`,
@@ -8808,7 +8810,7 @@ function checkRemindersNow(){
       if('actions' in Notification.prototype || (typeof ServiceWorkerRegistration !== 'undefined')){
         notifOpts.actions = [{action:'paid',title:'✅ Paguei'}];
       }
-      new Notification(`🔔 Vence ${when}: ${f.name} · R$ ${(f.amount||0).toFixed(2)}`, notifOpts);
+      new Notification(`🔔 Vence ${when}: ${f.name} · ${BRL(f.amount||0)}`, notifOpts);
       sent++;
     }catch(e){}
   });
