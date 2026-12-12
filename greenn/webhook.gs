@@ -157,14 +157,19 @@ function taxasInvestimento() {
   if (guardado) return ContentService.createTextOutput(guardado).setMimeType(ContentService.MimeType.JSON);
   var prop = PropertiesService.getScriptProperties();
   var serie = function (n) {
-    var r = UrlFetchApp.fetch('https://api.bcb.gov.br/dados/serie/bcdata.sgs.' + n + '/dados/ultimos/1?formato=json', { muteHttpExceptions: true });
-    if (r.getResponseCode() !== 200) throw new Error('bc ' + n + ' ' + r.getResponseCode());
+    var r = null;
+    for (var tentativa = 0; tentativa < 3; tentativa++) {
+      try { r = UrlFetchApp.fetch('https://api.bcb.gov.br/dados/serie/bcdata.sgs.' + n + '/dados/ultimos/1?formato=json', { muteHttpExceptions: true }); } catch (e) { r = null; }
+      if (r && r.getResponseCode() === 200) break;
+      Utilities.sleep(800);
+    }
+    if (!r || r.getResponseCode() !== 200) throw new Error('bc ' + n);
     var d = JSON.parse(r.getContentText())[0];
     return { valor: parseFloat(String(d.valor).replace(',', '.')), data: d.data };
   };
   try {
     var selic = serie(432), cdi = serie(4389), poup = serie(195), ipca = serie(13522);
-    var o = { ok: true, selic: selic.valor, cdi: cdi.valor, poupancaMes: poup.valor, ipca12: ipca.valor, data: selic.data, fonte: 'Banco Central do Brasil' };
+    var o = { ok: true, selic: selic.valor, cdi: cdi.valor, poupancaMes: poup.valor, ipca12: ipca.valor, data: cdi.data, fonte: 'Banco Central do Brasil' };
     var txt = JSON.stringify(o);
     cache.put('taxas_bc', txt, 21600);
     prop.setProperty('TAXAS_BC', txt);

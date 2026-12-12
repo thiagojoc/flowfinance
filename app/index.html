@@ -2234,7 +2234,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212141006';
+const VERSAO_APP = '20261212141434';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -5693,6 +5693,63 @@ function renderInvestimentos(){
     </div>`;
   return out;
 }
+// ── Simulador: quanto rende ────────────────────────────────────────────
+// Mostra lado a lado quanto o mesmo dinheiro rende em cada tipo de aplicação
+// comum, com as taxas do Banco Central de hoje. Não indica onde investir:
+// compara, e a pessoa decide.
+let _taxas = null, _taxasBuscando = false, _taxasTentativas = 0;
+function buscarTaxas(){
+  if((_taxas && (_taxas.ok || _taxasTentativas >= 3)) || _taxasBuscando) return;
+  _taxasBuscando = true; _taxasTentativas++;
+  fetch(URL_RELATO + '?acao=taxas').then(r => r.json()).then(t => {
+    _taxas = t && t.ok ? t : { ok:false };
+    if(!_taxas.ok && _taxasTentativas < 3) setTimeout(() => { _taxas = null; buscarTaxas(); }, 3000);
+  })
+    .catch(() => { _taxas = { ok:false }; }).finally(() => { _taxasBuscando = false; if(state.view === 'planning') render(); });
+}
+function irRegressivo(meses){ return meses <= 6 ? 0.225 : meses <= 12 ? 0.20 : meses <= 24 ? 0.175 : 0.15; }
+function simularRendimento(ini, aporte, meses, taxaMes, ir){
+  let saldo = ini;
+  for(let m = 0; m < meses; m++) saldo = saldo * (1 + taxaMes) + aporte;
+  const investido = ini + aporte * meses, ganho = saldo - investido;
+  const imposto = ganho > 0 ? ganho * (ir || 0) : 0;
+  return { final: saldo - imposto, investido, ganho: ganho - imposto, imposto };
+}
+function renderSimulador(){
+  buscarTaxas();
+  const sim = state.sim || (state.sim = { ini: '1000', ap: '200', meses: 12 });
+  const t = _taxas;
+  if(!t) return '<p class="muted small" style="margin:0;">Buscando as taxas do Banco Central...</p>';
+  if(!t.ok) return '<p class="muted small" style="margin:0;">Não consegui buscar as taxas do Banco Central agora. Tente de novo mais tarde.</p>';
+  const num = v => { const n = parseFloat(String(v || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return n > 0 ? n : 0; };
+  const ini = num(sim.ini), ap = num(sim.ap), meses = sim.meses;
+  const mes = aa => Math.pow(1 + aa / 100, 1 / 12) - 1;
+  const ir = irRegressivo(meses);
+  const opcoes = [
+    { n: 'Poupança', d: t.poupancaMes.toFixed(2).replace('.', ',') + '% ao mês, sem imposto', r: simularRendimento(ini, ap, meses, t.poupancaMes / 100, 0) },
+    { n: 'CDB 100% do CDI', d: 'CDI ' + t.cdi.toFixed(2).replace('.', ',') + '% ao ano, com IR de ' + (ir * 100).toFixed(1).replace('.', ',').replace(',0', '') + '%', r: simularRendimento(ini, ap, meses, mes(t.cdi), ir) },
+    { n: 'Tesouro Selic', d: 'Selic ' + t.selic.toFixed(2).replace('.', ',') + '% ao ano, menos 0,2% de custódia, com IR', r: simularRendimento(ini, ap, meses, mes(t.selic - 0.2), ir) },
+    { n: 'LCI ou LCA 90% do CDI', d: 'sem imposto', r: simularRendimento(ini, ap, meses, mes(t.cdi * 0.9), 0) }
+  ];
+  const max = Math.max(...opcoes.map(o => o.r.ganho), 1);
+  const inflacao = simularRendimento(ini, ap, meses, mes(t.ipca12), 0);
+  return `
+    <div style="display:flex;gap:8px;margin-bottom:8px;">
+      <div style="flex:1;"><div class="muted small" style="margin-bottom:4px;">Tenho hoje</div><input class="input" inputmode="decimal" value="${escCli(sim.ini)}" onchange="state.sim.ini=this.value;render()"></div>
+      <div style="flex:1;"><div class="muted small" style="margin-bottom:4px;">Guardo por mês</div><input class="input" inputmode="decimal" value="${escCli(sim.ap)}" onchange="state.sim.ap=this.value;render()"></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:14px;">${[6, 12, 24, 36, 60].map(m => `<button onclick="state.sim.meses=${m};render()" style="flex:1;padding:8px 0;border-radius:10px;border:1px solid ${m === meses ? '#00e09e' : 'rgba(255,255,255,.1)'};background:${m === meses ? 'rgba(0,224,158,.12)' : 'transparent'};color:${m === meses ? '#00e09e' : '#aab6cc'};font:600 11px inherit;font-family:inherit;cursor:pointer;">${m < 12 ? m + ' meses' : (m / 12) + (m === 12 ? ' ano' : ' anos')}</button>`).join('')}</div>
+    <div class="muted small" style="margin-bottom:10px;">Você coloca ${BRL(ini + ap * meses)} no total. Em ${meses} meses fica assim:</div>
+    ${opcoes.sort((a, b) => b.r.final - a.r.final).map(o => `
+      <div style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;gap:10px;font-size:14px;"><b>${o.n}</b><b>${BRL(o.r.final)}</b></div>
+        <div style="height:8px;border-radius:4px;background:rgba(255,255,255,.06);margin:5px 0 3px;"><div style="height:8px;border-radius:4px;width:${Math.max(4, o.r.ganho / max * 100).toFixed(1)}%;background:linear-gradient(90deg,#00e09e,#4f9eff);"></div></div>
+        <div style="display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#8892a4;"><span>${o.d}</span><span style="color:#00e09e;white-space:nowrap;">+ ${BRL(o.r.ganho)}</span></div>
+      </div>`).join('')}
+    <p class="muted small" style="margin:6px 0 0;line-height:1.5;">Para comparar: com a inflação dos últimos 12 meses (${t.ipca12.toFixed(2).replace('.', ',')}%), o mesmo dinheiro precisaria chegar a ${BRL(inflacao.final)} só para não perder valor.</p>
+    <p class="muted small" style="margin:8px 0 0;line-height:1.5;font-size:11px;">Simulação com as taxas de hoje do ${escCli(t.fonte || 'Banco Central')}${t.data ? ' (' + escCli(t.data) + ')' : ''}${t.antiga ? ', a última que consegui buscar' : ''}. As taxas mudam, cada banco paga um percentual do CDI diferente e o imposto é calculado pelo prazo total. Não é recomendação de investimento: o app compara, a decisão é sua.</p>`;
+}
+
 function salvarInvestimentos(){ saveSettings(); saveFixedToFirestore(); render(); }
 function addInvestimento(){
   const nome = (document.getElementById('invNome')?.value||'').trim();
@@ -6036,6 +6093,12 @@ function renderPlanning(){
     <div class="section-title">📈 INVESTIMENTOS</div>
     <p class="muted small" style="margin-bottom:12px;">O que você já tem guardado. Atualize o valor quando quiser acompanhar a evolução.</p>
     ${renderInvestimentos()}
+  </div>
+
+  <div class="card">
+    <div class="section-title">🧮 QUANTO RENDE</div>
+    <p class="muted small" style="margin-bottom:12px;">Compare quanto o mesmo dinheiro rende em cada aplicação, com as taxas de hoje.</p>
+    ${renderSimulador()}
   </div>
 
   <div class="card">
