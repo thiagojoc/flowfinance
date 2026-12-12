@@ -2200,7 +2200,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212181004';
+const VERSAO_APP = '20261212182030';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -5830,7 +5830,7 @@ function renderMetaDashboard(sobra){
     </div>`;
   };
   return `<div class="card" onclick="abrirFinancas('guardar')" style="cursor:pointer;">
-    <div class="section-title" style="margin-bottom:0;">SOBRA E PATRIMÔNIO</div>
+    <div class="section-title" style="margin-bottom:0;">GUARDAR E PATRIMÔNIO</div>
     ${m.mes > 0 ? barra('Guardar neste mês', sobra, m.mes) : ''}
     ${m.ano > 0 ? barra('Guardar no ano', guardadoNoAno(), m.ano) : ''}
     ${inv > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.06);"><span style="font-size:12px;color:#8892a4;">Total investido</span><span style="font-size:16px;font-weight:800;color:#38bdf8;">${BRL(inv)}</span></div>` : ''}
@@ -6448,7 +6448,7 @@ const SECOES_FIN = [
   { k:'orcamento',     i:'📊', t:'Orçamento',      s:() => 'Limite por categoria' },
   { k:'investimentos', i:'📈', t:'Investimentos',  s:() => 'O que você já tem guardado' },
   { k:'rende',         i:'🧮', t:'Quanto rende',   s:() => 'Compare as aplicações' },
-  { k:'guardar',       i:'💚', t:'Sobra',  s:() => 'Meta de sobra do mês e do ano' }
+  { k:'guardar',       i:'💚', t:'Guardar',  s:() => 'Quanto guardar no mês e no ano' }
 ];
 function abrirFinancas(k){ state.financa = k || null; navigate('planning'); window.scrollTo(0, 0); }
 function renderPlanning(){
@@ -6501,7 +6501,7 @@ function renderPlanning(){
   </div>`,
     guardar: () => `
   <div class="card">
-    <div class="section-title">💚 QUANTO QUERO QUE SOBRE</div>
+    <div class="section-title">QUANTO QUERO GUARDAR</div>
     <p class="muted small" style="margin-bottom:12px;">Quanto você quer que sobre. O progresso aparece na tela inicial.</p>
     ${renderMetasForm()}
   </div>`,
