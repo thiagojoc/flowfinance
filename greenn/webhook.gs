@@ -144,7 +144,37 @@ function doPost(e) {
   }
 }
 
-function doGet() { return resposta('FlowCents no ar'); }
+function doGet(e) {
+  if (e && e.parameter && e.parameter.acao === 'taxas') return taxasInvestimento();
+  return resposta('FlowCents no ar');
+}
+// Taxas oficiais do Banco Central para o simulador do app. Guarda por 6 horas
+// e, se o BC não responder, devolve a última que deu certo.
+function taxasInvestimento() {
+  var saida = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
+  var cache = CacheService.getScriptCache();
+  var guardado = cache.get('taxas_bc');
+  if (guardado) return ContentService.createTextOutput(guardado).setMimeType(ContentService.MimeType.JSON);
+  var prop = PropertiesService.getScriptProperties();
+  var serie = function (n) {
+    var r = UrlFetchApp.fetch('https://api.bcb.gov.br/dados/serie/bcdata.sgs.' + n + '/dados/ultimos/1?formato=json', { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('bc ' + n + ' ' + r.getResponseCode());
+    var d = JSON.parse(r.getContentText())[0];
+    return { valor: parseFloat(String(d.valor).replace(',', '.')), data: d.data };
+  };
+  try {
+    var selic = serie(432), cdi = serie(4389), poup = serie(195), ipca = serie(13522);
+    var o = { ok: true, selic: selic.valor, cdi: cdi.valor, poupancaMes: poup.valor, ipca12: ipca.valor, data: selic.data, fonte: 'Banco Central do Brasil' };
+    var txt = JSON.stringify(o);
+    cache.put('taxas_bc', txt, 21600);
+    prop.setProperty('TAXAS_BC', txt);
+    return saida(o);
+  } catch (err) {
+    var ultima = prop.getProperty('TAXAS_BC');
+    if (ultima) { var u = JSON.parse(ultima); u.antiga = true; return saida(u); }
+    return saida({ ok: false });
+  }
+}
 
 function resposta(t) { return ContentService.createTextOutput(t); }
 
