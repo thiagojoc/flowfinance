@@ -742,7 +742,7 @@ var CADENCIA = [
   ]); } },
   { dia: 3, assunto: 'Pode falar com o app. Ele entende.', selo: 'Truque do dia', titulo: 'Pode falar com o app.<br>Ele entende.', botao: 'Lançar um gasto agora', corpo: function () { return paragrafos([
     'Ninguém desiste de anotar gasto por preguiça. Desiste porque dá trabalho.',
-    'Por isso o FlowCents aceita do jeito que você fala. Em <b>Lançar</b>, toque em <b>Texto livre</b> e escreva, ou dite pelo microfone do teclado:',
+    'Por isso o FlowCents aceita do jeito que você fala. Em <b>Lançar</b>, toque em <b>Lançar por voz</b> e fale, ou escreva, dizendo também como pagou:',
     destaque('gastei 32 na padaria no pix'),
     'Ele entende o valor, onde foi e como você pagou. Dá para fazer na fila, antes de guardar o celular.',
     'Faça o teste com o próximo gasto de hoje. Se ele entender errado, conte para a gente o que você escreveu, que a gente corrige.'
