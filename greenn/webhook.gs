@@ -74,6 +74,7 @@ function doPost(e) {
   if (e && e.parameter && e.parameter.acao === 'relato') return receberRelato(e);
   if (e && e.parameter && e.parameter.acao === 'senha') return pedirNovaSenha(e);
   if (e && e.parameter && e.parameter.acao === 'nfce') return lerNotaCompra(e);
+  if (e && e.parameter && e.parameter.acao === 'casa') return boasVindasCasa(e);
   var trava = LockService.getScriptLock();
   trava.waitLock(25000);
   try {
@@ -380,6 +381,78 @@ function listaNumerada(itens) {
 }
 function destaque(t) {
   return '<div style="margin:4px 0 18px;padding:16px 18px;border-radius:14px;background:' + COR.noite + ';font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#ffffff">' + t + '</div>';
+}
+
+// ── Boas-vindas de quem entra na casa pelo convite ───────────────────────
+// O app chama logo depois que a pessoa entra. O script confere o login dela
+// (token do Firebase), confere no banco que ela é mesmo membro da casa, acha
+// quem convidou e manda o e-mail uma vez só. Sem isso, qualquer um poderia
+// usar este endereço para mandar e-mail a estranhos.
+var FIREBASE_API_KEY = 'AIzaSyBEUjQj74kdNkspZp46WxmtDwLZAjAjrw0';
+function _docFirestore(caminho) {
+  var projeto = PropertiesService.getScriptProperties().getProperty('PROJETO');
+  var tok = tokenFirebase();
+  if (!projeto) projeto = PropertiesService.getScriptProperties().getProperty('PROJETO');
+  var r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + projeto + '/databases/(default)/documents/' + caminho,
+    { headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true });
+  return r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null;
+}
+function _campo(doc, nome) { var f = doc && doc.fields && doc.fields[nome]; return f ? (f.stringValue || f.timestampValue || '') : ''; }
+function boasVindasCasa(e) {
+  try {
+    var d = {};
+    try { d = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (err) { return resposta('formato'); }
+    var casaId = String(d.casaId || '').replace(/[^\w-]/g, '').slice(0, 64);
+    if (!d.idToken || !casaId) return resposta('faltou');
+    var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ idToken: String(d.idToken) })
+    });
+    if (r.getResponseCode() !== 200) return resposta('login');
+    var conta = (JSON.parse(r.getContentText()).users || [])[0];
+    if (!conta || !conta.email) return resposta('login');
+    var uid = conta.localId, email = conta.email;
+    var membro = _docFirestore('casas/' + casaId + '/membros/' + uid);
+    if (!membro) return resposta('nao-membro');
+    if (_campo(membro, 'boasVindas')) return resposta('ja-enviado');
+    var desde = Date.parse(_campo(membro, 'desde'));
+    if (!(desde > Date.now() - 2 * 86400000)) return resposta('antigo');
+    var casa = _docFirestore('casas/' + casaId);
+    var membros = ((casa && casa.fields && casa.fields.membros && casa.fields.membros.arrayValue && casa.fields.membros.arrayValue.values) || []).map(function (v) { return v.stringValue; });
+    var outro = membros.filter(function (m) { return m && m !== uid; })[0];
+    var eu = _docFirestore('users/' + uid), dono = outro ? _docFirestore('users/' + outro) : null;
+    var nome = (_campo(eu, 'nome') || '').split(' ')[0];
+    var quem = (_campo(dono, 'nome') || '').split(' ')[0];
+    emailBoasVindasCasa(email, nome, quem);
+    // Marca para não repetir. A conta de serviço passa por cima das regras.
+    var projeto = PropertiesService.getScriptProperties().getProperty('PROJETO');
+    UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + projeto + '/databases/(default)/documents/casas/' + casaId + '/membros/' + uid + '?updateMask.fieldPaths=boasVindas', {
+      method: 'patch', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + tokenFirebase() }, payload: JSON.stringify({ fields: { boasVindas: { stringValue: new Date().toISOString() } } })
+    });
+    return resposta('ok');
+  } catch (err) {
+    try { MailApp.sendEmail(SUPORTE, 'FlowCents: erro nas boas-vindas da casa', String(err && err.stack || err)); } catch (e2) {}
+    return resposta('erro');
+  }
+}
+function emailBoasVindasCasa(email, nome, quem) {
+  var oi = '<p style="margin:0 0 16px">' + (nome ? 'Oi, ' + nome + ', tudo bem?' : 'Oi, tudo bem?') + '</p>';
+  var corpo = oi + paragrafos([
+    (quem ? '<b>' + quem + '</b> te chamou' : 'Você foi chamado') + ' para a casa no FlowCents. A partir de hoje vocês dois enxergam a mesma vida financeira, cada um no seu celular.',
+    'Na prática, muda isto:',
+    listaNumerada([
+      'As contas a pagar são as mesmas para os dois. Quem pagar marca, e o outro já vê na hora.',
+      'O que cada um lança cai no mesmo mês. Acabou o "quanto você gastou?" no fim do mês.',
+      'A lista de compras é uma só. Quem estiver no mercado vê o que falta, e a nota lida entra na comparação dos mercados.'
+    ]),
+    'Dinheiro é um dos assuntos que mais rendem discussão em casa. Aqui a ideia é o contrário: os dois olhando o mesmo número, sem surpresa e sem planilha perdida no celular de alguém.',
+    'Primeiro passo: em <b>Mais</b>, depois <b>Ajustes</b>, ligue os lembretes. Assim o seu celular também avisa antes de a conta vencer, e ' + (quem ? quem : 'a outra pessoa') + ' deixa de ser o único despertador da casa.'
+  ]);
+  var html = moldura({
+    selo: 'Casa nova', titulo: 'Agora vocês são<br>dois no FlowCents.', previa: (quem ? quem + ' te chamou para a casa.' : 'Você entrou na casa.') + ' Agora os dois veem as mesmas contas.',
+    corpo: corpo, botao: 'Abrir o FlowCents'
+  });
+  return enviarParaCliente({ to: email, subject: quem ? quem + ' te chamou para a casa no FlowCents' : 'Você entrou na casa no FlowCents', htmlBody: html });
 }
 
 // ── E-mail ───────────────────────────────────────────────────────────────

@@ -2192,7 +2192,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212140229';
+const VERSAO_APP = '20261212140355';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -6309,6 +6309,12 @@ async function confirmarEntrarCasa(){
   mostrarAviso('Entrando na casa...', '#4f9eff');
   try{
     await entrarNaCasa(codigo);
+    // E-mail de boas-vindas para quem entrou. O script confere o login e
+    // manda uma vez só; se falhar, não atrapalha nada.
+    try{
+      const tok = await _currentUser.getIdToken();
+      fetch(URL_RELATO + '?acao=casa', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ idToken: tok, casaId: _casaId }) }).catch(() => {});
+    }catch(e){}
     // A casa mudou: tudo que é compartilhado tem que ser lido de novo.
     await Promise.all([
       loadFixedFromFirestore().catch(()=>{}),
