@@ -297,7 +297,7 @@
   .frase-dia{position:relative;overflow:hidden;background:linear-gradient(140deg,#0e2a4a 0%,#0b1d33 55%,#0a2a24 100%);border:1px solid rgba(46,230,173,.35);border-radius:18px;padding:16px 18px 18px;margin-bottom:14px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .frase-dia-topo{display:flex;align-items:center;justify-content:space-between}
 .frase-dia-topo span{font-size:11px;color:#2ee6ad;font-weight:800;letter-spacing:1.4px}
-.frase-dia-post{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:12px;font-weight:700;border-radius:999px;padding:6px 12px;cursor:pointer}
+.frase-dia-post{display:flex;align-items:center;gap:5px;background:rgba(79,158,255,.10);border:1px solid rgba(79,158,255,.25);color:#9cc6ff;font-size:11px;font-weight:700;border-radius:999px;padding:4px 10px;cursor:pointer}
 .frase-dia-aspas{font-family:Georgia,serif;font-size:64px;line-height:.6;color:#2ee6ad;margin:16px 0 2px;opacity:.9}
 .frase-dia-texto{font-size:19px;font-weight:700;color:#fff;line-height:1.38;letter-spacing:-.2px}
 .frase-dia-autor{font-size:13px;color:#8fd9c0;margin-top:12px;font-weight:600}
@@ -2248,7 +2248,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212151318';
+const VERSAO_APP = '20261212152121';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -3842,11 +3842,10 @@ function renderDashboard(){
   // o cartão de Entrou e Saiu saiu do topo: os mesmos números estão em "Saldo do mês"
   html += cartaoAprender();
 
-  html += `<div class="frase-dia">
-    <div class="frase-dia-topo"><span>FRASE DO DIA</span><button class="frase-dia-post" onclick="postarFraseDoDia()" aria-label="Postar a frase no Instagram"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>Postar</button></div>
-    <div class="frase-dia-aspas">“</div>
-    <div class="frase-dia-texto">${dq.q}</div>
-    ${dq.a ? `<div class="frase-dia-autor">${dq.a}</div>` : ''}
+  html += `<div style="background:linear-gradient(135deg,rgba(79,158,255,0.08),rgba(0,224,158,0.06));border:1px solid rgba(79,158,255,0.15);border-radius:14px;padding:16px 18px;margin-bottom:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;"><div style="font-size:11px;color:#4f9eff;font-weight:700;letter-spacing:.6px;">💡 FRASE DO DIA</div><button class="frase-dia-post" onclick="postarFraseDoDia()" aria-label="Postar a frase no Instagram"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>Postar</button></div>
+    <div style="font-size:15.5px;color:#d6e0f0;line-height:1.5;font-style:italic;">"${dq.q}"</div>
+    ${dq.a ? `<div style="font-size:12px;color:#6b7a92;margin-top:8px;text-align:right;">${dq.a}</div>` : ''}
   </div>`;
 
   // Sync badge
@@ -3878,8 +3877,8 @@ function renderDashboard(){
     </div>
     ${aPagar>0?(()=>{ const sobra = balance - aPagar, ok = sobra >= 0, cor = ok ? '#2ee6ad' : '#ff4d6d';
       return `<div onclick="navigate('planning')" style="margin-top:14px;padding:16px 16px 14px;border-radius:14px;cursor:pointer;background:${ok?'linear-gradient(135deg,rgba(46,230,173,.16),rgba(79,158,255,.08))':'rgba(255,77,109,.10)'};border:1.5px solid ${ok?'rgba(46,230,173,.55)':'rgba(255,77,109,.5)'};">
-      <div style="font-size:11px;color:${cor};font-weight:800;letter-spacing:1px;">${ok?'SOBRA DEPOIS DAS CONTAS PAGAS':'FALTA PARA PAGAR TODAS AS CONTAS'}</div>
-      <div style="font-weight:800;font-size:30px;line-height:1.15;margin-top:4px;color:${cor};letter-spacing:-.5px;">${BRLo(Math.abs(sobra))}</div>
+      <div style="font-size:11px;color:${cor};font-weight:800;letter-spacing:1px;">SOBRA DEPOIS DAS CONTAS PAGAS</div>
+      <div style="font-weight:800;font-size:30px;line-height:1.15;margin-top:4px;color:${cor};letter-spacing:-.5px;">${ok?'':'− '}${BRLo(Math.abs(sobra))}</div>${ok?'':`<div style="font-size:12px;color:#ffb3c0;margin-top:4px;">O que entrou ainda não cobre todas as contas do mês</div>`}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#8892a4;"><span>Ainda a pagar este mês</span><span style="color:#f59e0b;font-weight:700;">${BRLo(aPagar)} ›</span></div>
     </div>`; })():''}
   </div>`;
@@ -6946,7 +6945,15 @@ function nomeParaCertificado(){
 }
 // Gera a frase do dia como imagem de story (1080x1920) para postar no Instagram.
 // A marca fica quase invisível no rodapé: quem posta é a pessoa, não a gente.
-async function postarFraseDoDia(){
+// A imagem fica pronta antes do toque: o iPhone só abre o menu de compartilhar
+// se ele for chamado logo no clique, sem esperar o desenho terminar.
+let _fraseArq = null, _fraseChave = '', _fraseGerando = null;
+function imagemFraseDoDia(){
+  const chave = getDailyQuote().q;
+  if(_fraseArq && _fraseChave === chave) return Promise.resolve(_fraseArq);
+  if(_fraseGerando && _fraseChave === chave) return _fraseGerando;
+  _fraseChave = chave;
+  _fraseGerando = (async () => {
   const dq = getDailyQuote();
   const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
@@ -6967,16 +6974,48 @@ async function postarFraseDoDia(){
   linhas.forEach((t, i) => x.fillText(t, M, y0 + i * alt + 60));
   const ya = y0 + bloco + 110;
   if(dq.a){ x.fillStyle = '#2ee6ad'; x.fillRect(M, ya - 12, 44, 4); x.fillStyle = '#8fd9c0'; x.font = F(600, 38); x.fillText(dq.a, M + 64, ya); }
-  x.globalAlpha = .22; x.fillStyle = '#ffffff'; x.font = F(500, 24); x.textAlign = 'center'; x.fillText('flowcents.com.br', W / 2, H - 120); x.globalAlpha = 1;
+  // fora da faixa de baixo que o Instagram cobre com a caixa de resposta
+  x.globalAlpha = .38; x.fillStyle = '#ffffff'; x.font = F(600, 30); x.textAlign = 'center'; x.fillText('flowcents.com.br', W / 2, H - 340); x.globalAlpha = 1;
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-  const arq = new File([blob], 'Frase do dia.png', { type: 'image/png' });
-  try{
-    if(navigator.canShare && navigator.canShare({ files: [arq] })){ await navigator.share({ files: [arq] }); return; }
-  }catch(e){ if(e && e.name === 'AbortError') return; }
-  const url = URL.createObjectURL(blob); const ln = document.createElement('a'); ln.href = url; ln.download = 'Frase do dia.png'; document.body.appendChild(ln); ln.click(); ln.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-  mostrarAviso('Imagem salva. Agora é só postar no Instagram', '#00e09e');
+  _fraseArq = new File([blob], 'Frase do dia.png', { type: 'image/png' });
+  return _fraseArq;
+  })();
+  return _fraseGerando;
 }
+setTimeout(() => { try{ imagemFraseDoDia().catch(() => {}); }catch(e){} }, 2500);
+function baixarFrase(arq){
+  const url = URL.createObjectURL(arq); const ln = document.createElement('a'); ln.href = url; ln.download = 'Frase do dia.png'; document.body.appendChild(ln); ln.click(); ln.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  mostrarAviso('Imagem salva na galeria. Abra o Instagram e poste', '#00e09e');
+}
+function compartilharFrase(arq){
+  if(!(navigator.canShare && navigator.canShare({ files: [arq] }))){ baixarFrase(arq); return; }
+  navigator.share({ files: [arq] }).then(() => fecharFolhaFrase()).catch(e => {
+    if(e && e.name === 'AbortError') return;
+    abrirFolhaFrase(arq);
+  });
+}
+function postarFraseDoDia(){
+  if(_fraseArq && _fraseChave === getDailyQuote().q){ compartilharFrase(_fraseArq); return; }
+  imagemFraseDoDia().then(arq => abrirFolhaFrase(arq));
+}
+// Plano B: mostra a imagem e um botão novo, que vale como um toque "fresco".
+function abrirFolhaFrase(arq){
+  fecharFolhaFrase();
+  const url = URL.createObjectURL(arq), d = document.createElement('div');
+  d.id = 'folhaFrase';
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(3,6,12,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px';
+  d.innerHTML = `<img src="${url}" style="max-height:58vh;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5)">
+    <button id="fraseCompart" style="background:#2ee6ad;color:#06231a;border:0;border-radius:999px;padding:13px 26px;font-weight:800;font-size:15px">Postar no Instagram</button>
+    <button id="fraseBaixar" style="background:none;border:0;color:#aab6cc;font-size:13px;text-decoration:underline">Salvar na galeria</button>
+    <button id="fraseFechar" style="background:none;border:0;color:#6b7a92;font-size:13px">Fechar</button>`;
+  document.body.appendChild(d);
+  d.querySelector('#fraseCompart').onclick = () => compartilharFrase(arq);
+  d.querySelector('#fraseBaixar').onclick = () => { baixarFrase(arq); fecharFolhaFrase(); };
+  d.querySelector('#fraseFechar').onclick = fecharFolhaFrase;
+  d.onclick = e => { if(e.target === d) fecharFolhaFrase(); };
+}
+function fecharFolhaFrase(){ const d = document.getElementById('folhaFrase'); if(d) d.remove(); }
 async function gerarCertificado(){
   const p = progressoAprender();
   if(p.feitas < p.total){ mostrarAviso('Conclua todas as aulas para liberar o certificado', '#f59e0b'); return; }
