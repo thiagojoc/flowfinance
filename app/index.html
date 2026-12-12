@@ -358,6 +358,13 @@
         <label for="loginNasc" style="display:block;text-align:left;font-size:11px;color:#6b7a92;margin:0 0 4px 4px;">Data de nascimento</label>
         <input id="loginNasc" class="login-input" type="date" autocomplete="bday">
       </div>
+      <div class="login-input-wrap"><input id="loginCel" class="login-input" type="tel" inputmode="tel" placeholder="Celular com DDD" autocomplete="tel-national" maxlength="16" oninput="this.value=mascaraCelular(this.value)"></div>
+      <div style="display:flex;gap:8px;">
+        <div class="login-input-wrap" style="width:96px;flex-shrink:0;"><select id="loginUF" class="login-input" style="padding-right:6px;height:51px;"><option value="">UF</option><option value="AC">AC</option><option value="AL">AL</option><option value="AP">AP</option><option value="AM">AM</option><option value="BA">BA</option><option value="CE">CE</option><option value="DF">DF</option><option value="ES">ES</option><option value="GO">GO</option><option value="MA">MA</option><option value="MT">MT</option><option value="MS">MS</option><option value="MG">MG</option><option value="PA">PA</option><option value="PB">PB</option><option value="PR">PR</option><option value="PE">PE</option><option value="PI">PI</option><option value="RJ">RJ</option><option value="RN">RN</option><option value="RS">RS</option><option value="RO">RO</option><option value="RR">RR</option><option value="SC">SC</option><option value="SP">SP</option><option value="SE">SE</option><option value="TO">TO</option></select></div>
+        <div class="login-input-wrap" style="flex:1;"><input id="loginCidade" class="login-input" type="text" placeholder="Cidade" autocomplete="address-level2" autocapitalize="words" maxlength="60"></div>
+      </div>
+      <div class="login-input-wrap"><input id="loginInsta" class="login-input" type="text" placeholder="Instagram (opcional)" autocapitalize="none" maxlength="31"></div>
+      <div class="login-input-wrap"><input id="loginProf" class="login-input" type="text" placeholder="Profissão (opcional)" autocapitalize="sentences" maxlength="50"></div>
     </div>
     <div class="login-input-wrap">
       <input id="loginEmail" class="login-input" type="email" placeholder="E-mail" autocomplete="email" autocapitalize="none">
@@ -2227,7 +2234,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212140701';
+const VERSAO_APP = '20261212140809';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -8427,7 +8434,7 @@ async function loadFixedFromFirestore(){
           const dadosUser = { ultimoAcesso: new Date().toISOString() };
           if(_currentUser.email) dadosUser.email = _currentUser.email;
           let pend = null; try{ pend = JSON.parse(localStorage.getItem('ff_cadastro_pendente') || 'null'); }catch(e){}
-          if(pend && (!pend.email || pend.email === _currentUser.email)) Object.assign(dadosUser, { nome: pend.nome, sobrenome: pend.sobrenome, nascimento: pend.nascimento, criadoEm: new Date().toISOString() });
+          if(pend && (!pend.email || pend.email === _currentUser.email)) Object.assign(dadosUser, { nome: pend.nome, sobrenome: pend.sobrenome, nascimento: pend.nascimento, celular: pend.celular || '', uf: pend.uf || '', cidade: pend.cidade || '', instagram: pend.instagram || '', profissao: pend.profissao || '', criadoEm: new Date().toISOString() });
           fb.setDoc(fb.doc(fb.db,'users',u), dadosUser, { merge: true }).then(() => { try{ localStorage.removeItem('ff_cadastro_pendente'); }catch(e){} }).catch(()=>{});
         }
       }catch(e){}
@@ -8717,6 +8724,13 @@ async function doLogin(){
   const cadNasc = document.getElementById('loginNasc')?.value || '';
   if(criando && (!cadNome || !cadSobrenome)){ _showLoginErr('Preencha nome e sobrenome.'); return; }
   if(criando && (!cadNasc || cadNasc > todayStr() || cadNasc < '1900-01-01')){ _showLoginErr('Informe a sua data de nascimento.'); return; }
+  const cadCel = (document.getElementById('loginCel')?.value || '').replace(/\D/g, '');
+  const cadUF = document.getElementById('loginUF')?.value || '';
+  const cadCidade = (document.getElementById('loginCidade')?.value || '').trim();
+  const cadInsta = (document.getElementById('loginInsta')?.value || '').trim().replace(/^@+/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[\/?].*$/, '').slice(0, 30);
+  const cadProf = (document.getElementById('loginProf')?.value || '').trim();
+  if(criando && (cadCel.length < 10 || cadCel.length > 11)){ _showLoginErr('Informe o celular com DDD.'); return; }
+  if(criando && (!cadUF || cadCidade.length < 2)){ _showLoginErr('Informe o estado e a cidade.'); return; }
   btn.disabled = true;
   btn.textContent = criando ? 'Criando...' : 'Entrando...';
   // A senha fica só na memória, e só pelo tempo de buscar no projeto antigo
@@ -8728,7 +8742,7 @@ async function doLogin(){
     const m = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js');
     if(criando){
       // O cadastro fica guardado para ser gravado assim que a conta abrir.
-      try{ localStorage.setItem('ff_cadastro_pendente', JSON.stringify({ nome: cadNome, sobrenome: cadSobrenome, nascimento: cadNasc, email })); }catch(e){}
+      try{ localStorage.setItem('ff_cadastro_pendente', JSON.stringify({ nome: cadNome, sobrenome: cadSobrenome, nascimento: cadNasc, celular: cadCel, uf: cadUF, cidade: cadCidade, instagram: cadInsta, profissao: cadProf, email })); }catch(e){}
       const cred = await m.createUserWithEmailAndPassword(auth, email, pwd);
       try{ await m.updateProfile(cred.user, { displayName: cadNome + ' ' + cadSobrenome }); }catch(e){ registrarErro('cadastro: nome', e); }
     }
@@ -8775,6 +8789,13 @@ document.getElementById('loginEmail').addEventListener('keydown', e=>{
   if(e.key==='Enter') document.getElementById('loginPassword').focus();
 });
 
+function mascaraCelular(v){
+  const d = String(v || '').replace(/\D/g, '').slice(0, 11);
+  if(d.length <= 2) return d.length ? '(' + d : '';
+  if(d.length <= 6) return '(' + d.slice(0, 2) + ') ' + d.slice(2);
+  if(d.length <= 10) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6);
+  return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
+}
 function _showLoginErr(msg){
   const el = document.getElementById('loginError');
   if(!el) return;
