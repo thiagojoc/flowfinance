@@ -73,6 +73,7 @@ function doPost(e) {
   // só sabe mandar e-mail para o próprio suporte.
   if (e && e.parameter && e.parameter.acao === 'relato') return receberRelato(e);
   if (e && e.parameter && e.parameter.acao === 'senha') return pedirNovaSenha(e);
+  if (e && e.parameter && e.parameter.acao === 'nfce') return lerNotaCompra(e);
   var trava = LockService.getScriptLock();
   trava.waitLock(25000);
   try {
@@ -145,6 +146,79 @@ function doPost(e) {
 function doGet() { return resposta('FlowCents no ar'); }
 
 function resposta(t) { return ContentService.createTextOutput(t); }
+
+// ── Nota do supermercado (NFC-e) ─────────────────────────────────────────
+// O app lê o QR code do cupom e manda o endereço para cá. O script busca a
+// página pública da Sefaz e devolve mercado, itens e total. Só aceita
+// endereços de Sefaz (.gov.br) e nunca devolve o CPF do consumidor.
+function lerNotaCompra(e) {
+  var saida = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
+  try {
+    var d = {};
+    try { d = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (err) { return saida({ ok: false, erro: 'formato' }); }
+    var url = String(d.url || '').trim();
+    if (!urlNotaValida(url)) return saida({ ok: false, erro: 'endereco' });
+    var cache = CacheService.getScriptCache();
+    var n = Number(cache.get('nfce_total') || 0);
+    if (n >= 300) return saida({ ok: false, erro: 'limite' });
+    cache.put('nfce_total', String(n + 1), 3600);
+    var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (r.getResponseCode() !== 200) return saida({ ok: false, erro: 'sefaz', codigo: r.getResponseCode() });
+    var nota = lerHtmlNota(r.getContentText('UTF-8'));
+    if (!nota.itens.length) return saida({ ok: false, erro: 'layout' });
+    nota.ok = true;
+    return saida(nota);
+  } catch (err) {
+    return saida({ ok: false, erro: 'falha' });
+  }
+}
+function urlNotaValida(url) {
+  var m = /^https?:\/\/([a-z0-9.-]+)(\/[^\s]*)?$/i.exec(url);
+  if (!m || url.length > 600) return false;
+  var host = m[1].toLowerCase();
+  return /\.gov\.br$/.test(host) && /(sefaz|fazenda|sef|nfce|nfe|sefin|set)/.test(host);
+}
+// Lê o layout padrão do portal da NFC-e (tabela "tabResult"), usado por
+// Alagoas e pela maioria dos estados.
+function lerHtmlNota(h) {
+  var limpa = function (t) {
+    return String(t || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+      .replace(/&#(\d+);/g, function (m, c) { return String.fromCharCode(Number(c)); })
+      .replace(/&([a-zA-Z])(acute|grave|circ|tilde|uml|cedil);/g, function (m, l, k) {
+        var t = { acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303', uml: '\u0308', cedil: '\u0327' }[k];
+        return (l + t).normalize('NFC');
+      })
+      .replace(/\s+/g, ' ').trim();
+  };
+  var num = function (t) { var x = limpa(t).replace(/\./g, '').replace(',', '.'); var v = parseFloat(x); return isNaN(v) ? 0 : v; };
+  var pega = function (re, txt) { var m = re.exec(txt); return m ? m[1] : ''; };
+  var nota = { mercado: '', cnpj: '', cidade: '', data: '', total: 0, pagamento: '', chave: '', itens: [] };
+  var cab = pega(/<div class="txtCenter">([\s\S]*?)<\/div>\s*<\/div>/i, h) || h;
+  nota.mercado = limpa(pega(/<div[^>]*class="txtTopo"[^>]*>([\s\S]*?)<\/div>/i, h));
+  nota.cnpj = (limpa(pega(/CNPJ:([\s\S]{0,80}?)<\/div>/i, h)).match(/\d[\d.\/-]{13,18}/) || [''])[0].replace(/\D/g, '');
+  var endereco = limpa(pega(/CNPJ:[\s\S]*?<\/div>\s*<div class="text">([\s\S]*?)<\/div>/i, h)).split(',').map(function (x) { return x.trim(); }).filter(String);
+  if (endereco.length >= 2) nota.cidade = endereco[endereco.length - 2];
+  var linhas = h.split(/<tr id="Item \+ \d+"/i).slice(1);
+  linhas.forEach(function (l) {
+    var nome = limpa(pega(/<span class="txtTit"[^>]*>([\s\S]*?)<\/span>/i, l));
+    if (!nome) return;
+    nota.itens.push({
+      nome: nome.slice(0, 80),
+      cod: limpa(pega(/<span class="RCod"[^>]*>([\s\S]*?)<\/span>/i, l)).replace(/\D/g, '').slice(0, 20),
+      qtd: num(pega(/<span class="Rqtd"[^>]*>[\s\S]*?<\/strong>([\s\S]*?)<\/span>/i, l)) || 1,
+      un: limpa(pega(/<span class="RUN"[^>]*>[\s\S]*?<\/strong>([\s\S]*?)<\/span>/i, l)).replace(/\d+$/, '').slice(0, 6),
+      unit: num(pega(/<span class="RvlUnit"[^>]*>[\s\S]*?<\/strong>([\s\S]*?)<\/span>/i, l)),
+      valor: num(pega(/<span class="valor"[^>]*>([\s\S]*?)<\/span>/i, l))
+    });
+  });
+  nota.total = num(pega(/Valor a pagar R\$:[\s\S]*?<span class="totalNumb[^"]*"[^>]*>([\s\S]*?)<\/span>/i, h));
+  nota.pagamento = limpa(pega(/<div id="linhaTotal"[^>]*>\s*<label class="tx"[^>]*>([\s\S]*?)<\/label>/i, h)).slice(0, 40);
+  var em = /Emiss[aã]o:\s*<\/strong>\s*(\d{2})\/(\d{2})\/(\d{4})/i.exec(h) || /(\d{2})\/(\d{2})\/(\d{4})\s+\d{2}:\d{2}:\d{2}/.exec(h);
+  if (em) nota.data = em[3] + '-' + em[2] + '-' + em[1];
+  nota.chave = limpa(pega(/<span class="chave"[^>]*>([\s\S]*?)<\/span>/i, h)).replace(/\D/g, '').slice(0, 44);
+  if (!nota.total) nota.total = Math.round(nota.itens.reduce(function (s, i) { return s + i.valor; }, 0) * 100) / 100;
+  return nota;
+}
 
 // Relatos do app. Vão para o e-mail do suporte (com "responder" apontando para
 // quem escreveu) e ficam guardados na aba Relatos. Limite contra abuso: 5 por
