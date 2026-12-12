@@ -523,7 +523,7 @@ const CATS = {
 // Helper para normalizar categoria
 function normCat(c){ return String(c||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(); }
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-const NAV = [{id:'dashboard',icon:'🏠',label:'Início'},{id:'launch',icon:'🎤',label:'Lançar'},{id:'history',icon:'📋',label:'Histórico'},{id:'planning',icon:'🧾',label:'Contas'},{id:'mais',icon:'☰',label:'Mais'}];
+const NAV = [{id:'dashboard',icon:'🏠',label:'Início'},{id:'launch',icon:'🎤',label:'Lançar'},{id:'metas',icon:'🎯',label:'Metas'},{id:'planning',icon:'🧾',label:'Contas'},{id:'mais',icon:'☰',label:'Mais'}];
 const DEFAULT_BUDGETS = {alimentacao:0,transporte:0,saude:0,lazer:0,moradia:0,educacao:0,vestuario:0,servicos:0,pets:0,outros:0};
 // Planilha do Google é OPCIONAL e individual: cada conta guarda a sua em
 // users/{uid}.scriptUrl. Conta nova nasce sem planilha e usa só o Firestore.
@@ -1419,6 +1419,7 @@ function renderView(){
     case'dashboard':return renderDashboard();
     case'launch':return renderLaunch();
     case'history':return renderHistory();
+    case'metas':return renderMetas();
     case'clients':return modoPro()?renderPro():renderDashboard();
     case'planning':return renderPlanning();
     case'charts':return renderCharts();
@@ -1890,6 +1891,7 @@ const AVISOS_ROTULO = [
   { k:'agenda', t:'Agenda do dia', pro:true },
   { k:'estudo', t:'Lembrete para continuar as aulas do Aprender' },
   { k:'semUso', t:'Lembrete quando eu ficar dias sem abrir o app' },
+  { k:'metas', t:'E-mail com o resumo das minhas metas' },
   { k:'aulas', t:'15 minutos antes de cada horário', pro:true }
 ];
 function avisosDesligados(){ return Array.isArray(state.settings.avisosOff) ? state.settings.avisosOff : []; }
@@ -2180,7 +2182,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212153951';
+const VERSAO_APP = '20261212155248';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -3816,6 +3818,7 @@ function renderDashboard(){
   </div>`;
 
   html += cartaoClientesInicio();
+  html += cartaoMetasInicio();
   html += renderMetaDashboard(balance - aPagar);
 
   alerts.forEach(c=>{
@@ -5815,6 +5818,383 @@ function renderMetaDashboard(sobra){
 }
 
 // ═══════════════════════════════════════════════════
+// METAS (aba própria)
+// ═══════════════════════════════════════════════════
+// Cada meta: { id, tipo, nome, icone, alvo, inicial, prazo:'AAAA-MM', rende, aportes:[{id,data,valor}], criado, concluido }
+// tipo: 'valor' (juntar um valor), 'bem' (comprar algo), 'objetivo' (viagem, casamento, curso...)
+const TIPOS_META = {
+  valor:    { i:'💰', t:'Juntar dinheiro',    s:'Reserva, colchão, um valor redondo' },
+  bem:      { i:'🏍️', t:'Comprar um bem',     s:'Carro, moto, celular, casa' },
+  objetivo: { i:'✈️', t:'Realizar um objetivo', s:'Viagem, casamento, curso, festa' }
+};
+const MODELOS_META = [
+  { tipo:'valor', i:'🛟', n:'Reserva de emergência' },
+  { tipo:'objetivo', i:'✈️', n:'Viagem' },
+  { tipo:'bem', i:'🚗', n:'Carro' },
+  { tipo:'bem', i:'🏠', n:'Entrada da casa' },
+  { tipo:'objetivo', i:'💍', n:'Casamento' },
+  { tipo:'objetivo', i:'🎓', n:'Estudos' },
+  { tipo:'bem', i:'📱', n:'Celular novo' },
+  { tipo:'valor', i:'🎄', n:'Fim de ano sem aperto' }
+];
+function objetivos(){ return state.settings.objetivos || (state.settings.objetivos = []); }
+function guardadoMeta(g){ return Math.round(((Number(g.inicial) || 0) + (g.aportes || []).reduce((s, a) => s + (Number(a.valor) || 0), 0)) * 100) / 100; }
+function mesesEntre(de, ate){ const [a1, m1] = de.split('-').map(Number), [a2, m2] = ate.split('-').map(Number); return (a2 - a1) * 12 + (m2 - m1); }
+function nomeMesAno(mes){ const [a, m] = mes.split('-').map(Number); return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][m - 1] + '/' + String(a).slice(2); }
+// Média do que sobrou por mês nos últimos 3 meses fechados.
+function sobraMediaMensal(){
+  const atual = mesAtualReal(); let soma = 0, n = 0;
+  for(let i = 1; i <= 3; i++){
+    const mes = somarMes(atual, -i), txs = getMonthTx(mes);
+    if(!txs.length) continue;
+    soma += calcIncome(txs) - saidaDoMes(txs, mes); n++;
+  }
+  return n ? soma / n : null;
+}
+// Gasto médio por categoria nos últimos 3 meses, só o que dá para mexer.
+function gastoVariavelMedio(){
+  const atual = mesAtualReal(), tot = {}; let n = 0;
+  for(let i = 1; i <= 3; i++){
+    const txs = getMonthTx(somarMes(atual, -i)).filter(t => t.type === 'expense');
+    if(!txs.length) continue; n++;
+    txs.forEach(t => { if(['moradia','educacao','saude','investimento'].includes(t.category) || t._aporte) return; tot[t.category] = (tot[t.category] || 0) + t.value; });
+  }
+  if(!n) return [];
+  return Object.entries(tot).map(([c, v]) => ({ c, v: v / n })).sort((a, b) => b.v - a.v);
+}
+function taxaMensalMeta(meses){
+  if(!(_taxas && _taxas.ok)) return 0;
+  const bruta = Math.pow(1 + _taxas.cdi / 100, 1 / 12) - 1;
+  return bruta * (1 - irRegressivo(meses));
+}
+// Quanto guardar por mês para sair de "tem" e chegar em "alvo" em n meses, rendendo a r ao mês.
+function aporteNecessario(tem, alvo, n, r){
+  if(n <= 0) return Math.max(0, alvo - tem);
+  if(!(r > 0)) return Math.max(0, (alvo - tem) / n);
+  const f = Math.pow(1 + r, n);
+  return Math.max(0, (alvo - tem * f) * r / (f - 1));
+}
+// Quantos meses levando "ritmo" por mês, rendendo a r.
+function mesesAte(tem, alvo, ritmo, r){
+  if(tem >= alvo) return 0;
+  if(!(ritmo > 0) && !(r > 0 && tem > 0)) return null;
+  let s = tem, m = 0;
+  while(s < alvo && m < 600){ s = s * (1 + (r || 0)) + ritmo; m++; }
+  return m < 600 ? m : null;
+}
+function analisarMeta(g){
+  const hoje = mesAtualReal(), tem = guardadoMeta(g), alvo = Number(g.alvo) || 0;
+  const falta = Math.max(0, alvo - tem), pct = alvo > 0 ? Math.min(100, tem / alvo * 100) : 0;
+  const nPrazo = g.prazo ? Math.max(1, mesesEntre(hoje, g.prazo)) : null;
+  const r = g.rende ? taxaMensalMeta(nPrazo || 24) : 0;
+  const precisa = nPrazo ? aporteNecessario(tem, alvo, nPrazo, r) : null;
+  const precisaSemRender = nPrazo ? Math.max(0, falta / nPrazo) : null;
+  // Ritmo: média guardada por mês nos últimos 3 meses (ou desde que a meta nasceu).
+  const desde = (g.criado || todayStr()).slice(0, 7);
+  const janela = Math.max(1, Math.min(3, mesesEntre(desde, hoje) + 1));
+  const corte = somarMes(hoje, -(janela - 1));
+  const ritmo = (g.aportes || []).filter(a => a.data.slice(0, 7) >= corte).reduce((s, a) => s + a.valor, 0) / janela;
+  const eta = mesesAte(tem, alvo, ritmo, r);
+  let status = 'comece';
+  if(tem >= alvo && alvo > 0) status = 'feita';
+  else if(!(g.aportes || []).length && !(g.inicial > 0)) status = 'comece';
+  else if(precisa != null) status = ritmo >= precisa * 0.95 ? 'ritmo' : 'atrasada';
+  else status = ritmo > 0 ? 'andando' : 'parada';
+  return { tem, alvo, falta, pct, nPrazo, r, precisa, precisaSemRender, ritmo, eta, status };
+}
+const STATUS_META = {
+  feita:    ['Meta batida', '#2ee6ad'],
+  ritmo:    ['No ritmo', '#2ee6ad'],
+  atrasada: ['Abaixo do ritmo', '#f59e0b'],
+  andando:  ['Andando', '#4f9eff'],
+  parada:   ['Parada', '#8892a4'],
+  comece:   ['Comece hoje', '#4f9eff']
+};
+
+function renderMetas(){
+  buscarTaxas();
+  if(state.metaAberta && objetivos().some(g => g.id === state.metaAberta)) return renderMetaDetalhe(objetivos().find(g => g.id === state.metaAberta));
+  state.metaAberta = null;
+  const lista = objetivos(), ativas = lista.filter(g => !g.concluido), feitas = lista.filter(g => g.concluido);
+  const totT = ativas.reduce((s, g) => s + guardadoMeta(g), 0), totA = ativas.reduce((s, g) => s + (Number(g.alvo) || 0), 0);
+  const sm = sobraMediaMensal();
+  const soma = ativas.reduce((s, g) => { const a = analisarMeta(g); return s + (a.precisa || 0); }, 0);
+  let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+    <div><div style="font-size:22px;font-weight:800;">Metas</div><div class="muted small">O que você quer conquistar com o seu dinheiro</div></div>
+    <button class="btn btn-primary btn-sm" style="flex:none;" onclick="abrirFormMeta()">+ Nova meta</button></div>`;
+  if(!lista.length){
+    html += `<div class="card" style="text-align:center;padding:26px 18px;">
+      <div style="font-size:44px;">🎯</div>
+      <div style="font-size:17px;font-weight:800;margin-top:8px;">Qual é o seu próximo sonho?</div>
+      <div class="muted small" style="margin:6px 0 16px;line-height:1.5;">Coloque o valor e a data. O app calcula quanto guardar por mês, avisa se você estiver ficando para trás e mostra onde dá para apertar.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${MODELOS_META.slice(0, 6).map((m, k) => `<button onclick="abrirFormMeta(null,${k})" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px 8px;color:#e8eef8;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;">${m.i} ${m.n}</button>`).join('')}</div>
+    </div>`;
+    return html;
+  }
+  if(ativas.length){
+    const pct = totA > 0 ? Math.min(100, Math.round(totT / totA * 100)) : 0;
+    html += `<div class="card" style="background:linear-gradient(135deg,rgba(46,230,173,.10),rgba(79,158,255,.07));">
+      <div style="font-size:11px;color:#8892a4;font-weight:700;letter-spacing:.5px;">GUARDADO NAS METAS</div>
+      <div style="font-size:26px;font-weight:800;color:#2ee6ad;margin-top:2px;">${BRLo(totT)}</div>
+      <div class="muted small">de ${BRLo(totA)} · ${pct}% do caminho</div>
+      <div class="progress-track" style="margin-top:10px;"><div class="progress-fill" style="width:${pct}%;background:#2ee6ad;"></div></div>
+      ${soma > 0 ? `<div style="font-size:12px;color:#c8d4e8;margin-top:12px;line-height:1.5;">Para cumprir todos os prazos: <b>${BRLo(soma)} por mês</b>.${sm != null ? (sm >= soma ? ` Hoje sobra em média ${BRLo(sm)} por mês, então cabe.` : ` Hoje sobra em média ${BRLo(Math.max(0, sm))} por mês. Vale esticar algum prazo ou apertar um gasto.`) : ''}</div>` : ''}
+    </div>`;
+  }
+  html += ativas.map(cartaoMeta).join('');
+  if(feitas.length) html += `<div class="section-title" style="margin-top:18px;">🏆 CONQUISTADAS</div>` + feitas.map(cartaoMeta).join('');
+  return html;
+}
+function cartaoMeta(g){
+  const a = analisarMeta(g), [st, cor] = STATUS_META[g.concluido ? 'feita' : a.status];
+  let linha = '';
+  if(g.concluido) linha = 'Conquistada em ' + nomeMesAno(g.concluido.slice(0, 7));
+  else if(a.status === 'feita') linha = 'Valor atingido. Marque como conquistada';
+  else if(a.precisa != null) linha = 'Guarde ' + BRLo(a.precisa) + ' por mês até ' + nomeMesAno(g.prazo);
+  else if(a.eta != null) linha = 'Nesse ritmo, chega em ' + nomeMesAno(somarMes(mesAtualReal(), a.eta));
+  else linha = 'Sem prazo. Guarde quando puder';
+  return `<div class="card" onclick="state.metaAberta='${g.id}';render();window.scrollTo(0,0)" style="cursor:pointer;">
+    <div style="display:flex;gap:12px;align-items:center;">
+      <div style="font-size:30px;line-height:1;">${g.icone || TIPOS_META[g.tipo]?.i || '🎯'}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><div style="font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escCli(g.nome)}</div><span style="font-size:10px;font-weight:700;color:${cor};background:${cor}1f;border-radius:999px;padding:3px 8px;white-space:nowrap;">${st}</span></div>
+        <div style="font-size:13px;margin-top:3px;"><b>${BRLo(a.tem)}</b> <span class="muted">de ${BRLo(a.alvo)}</span></div>
+      </div>
+    </div>
+    <div class="progress-track" style="margin-top:10px;"><div class="progress-fill" style="width:${a.pct}%;background:${cor};"></div></div>
+    <div style="display:flex;justify-content:space-between;margin-top:7px;font-size:12px;"><span class="muted">${linha}</span><span style="font-weight:700;color:${cor};">${Math.floor(a.pct)}%</span></div>
+  </div>`;
+}
+function graficoMeta(g, a){
+  const hoje = mesAtualReal(), ini = (g.criado || todayStr()).slice(0, 7);
+  const ate = g.prazo && g.prazo > hoje ? g.prazo : (a.eta ? somarMes(hoje, Math.min(a.eta, 120)) : hoje);
+  const total = Math.max(1, mesesEntre(ini, ate));
+  const W = 320, H = 130, px = m => 8 + (W - 16) * m / total, py = v => H - 14 - (H - 28) * Math.min(1, v / Math.max(a.alvo, 1));
+  const pts = []; let acum = Number(g.inicial) || 0;
+  for(let m = 0; m <= mesesEntre(ini, hoje); m++){
+    const mes = somarMes(ini, m);
+    acum += (g.aportes || []).filter(x => x.data.slice(0, 7) === mes).reduce((s, x) => s + x.valor, 0);
+    pts.push([px(m), py(acum)]);
+  }
+  const ult = pts[pts.length - 1];
+  const fimX = px(total), fimY = py(a.alvo);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;margin-top:6px;">
+    <line x1="8" y1="${py(a.alvo)}" x2="${W - 8}" y2="${py(a.alvo)}" stroke="rgba(255,255,255,.12)" stroke-dasharray="3 4"/>
+    <text x="${W - 8}" y="${py(a.alvo) - 5}" fill="#6b7a92" font-size="10" text-anchor="end">meta ${BRLo(a.alvo)}</text>
+    ${a.tem < a.alvo ? `<line x1="${ult[0]}" y1="${ult[1]}" x2="${fimX}" y2="${fimY}" stroke="#4f9eff" stroke-width="2" stroke-dasharray="5 5"/>` : ''}
+    <polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="#2ee6ad" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${ult[0]}" cy="${ult[1]}" r="4.5" fill="#2ee6ad"/>
+    <text x="8" y="${H - 1}" fill="#6b7a92" font-size="10">${nomeMesAno(ini)}</text>
+    <text x="${W - 8}" y="${H - 1}" fill="#6b7a92" font-size="10" text-anchor="end">${nomeMesAno(ate)}</text>
+  </svg>`;
+}
+function dicasMeta(g, a){
+  const d = [];
+  if(g.concluido || a.status === 'feita') return d;
+  const sm = sobraMediaMensal();
+  if(a.precisa != null && sm != null && a.precisa > Math.max(0, sm)){
+    // Prazo que cabe na sobra média atual.
+    const n = sm > 0 ? mesesAte(a.tem, a.alvo, sm * 0.8, a.r) : null;
+    d.push(`Hoje sobra em média ${BRLo(Math.max(0, sm))} por mês, menos que os ${BRLo(a.precisa)} que a meta pede.` + (n ? ` Guardando 80% da sobra, ela chega em ${nomeMesAno(somarMes(mesAtualReal(), n))}.` : ''));
+  }
+  const gv = gastoVariavelMedio()[0];
+  if(gv && gv.v >= 50){
+    const corte = Math.round(gv.v * 0.15), cat = (CATS[gv.c] || {}).label || gv.c;
+    const base = Math.max(a.ritmo, a.precisa || 0) || a.ritmo;
+    const n1 = mesesAte(a.tem, a.alvo, base, a.r), n2 = mesesAte(a.tem, a.alvo, base + corte, a.r);
+    if(n1 && n2 && n1 > n2) d.push(`Em ${cat} vai em média ${BRLo(gv.v)} por mês. Cortando 15% (${BRLo(corte)}) e mandando para cá, a meta chega ${n1 - n2} ${n1 - n2 > 1 ? 'meses' : 'mês'} antes.`);
+    else if(corte > 0) d.push(`Em ${cat} vai em média ${BRLo(gv.v)} por mês. Cortar 15% já são ${BRLo(corte)} a mais por mês para esta meta.`);
+  }
+  if(!g.rende && a.nPrazo && a.nPrazo >= 3 && _taxas && _taxas.ok){
+    const r = taxaMensalMeta(a.nPrazo), p2 = aporteNecessario(a.tem, a.alvo, a.nPrazo, r);
+    if(a.precisa - p2 >= 5) d.push(`Deixando o dinheiro rendendo a 100% do CDI, o mês pediria ${BRLo(p2)} em vez de ${BRLo(a.precisa)}. São ${BRLo((a.precisa - p2) * a.nPrazo)} que o rendimento paga por você.`);
+  }
+  if(g.tipo === 'bem' && a.nPrazo && a.nPrazo >= 6 && _taxas && _taxas.ok){
+    const futuro = a.alvo * Math.pow(1 + _taxas.ipca12 / 100, a.nPrazo / 12);
+    if(futuro - a.alvo >= 50) d.push(`Com a inflação de ${_taxas.ipca12.toFixed(1).replace('.', ',')}% ao ano, o que custa ${BRLo(a.alvo)} hoje deve custar uns ${BRLo(futuro)} em ${nomeMesAno(g.prazo)}. Vale pesquisar o preço de novo perto da data.`);
+  }
+  if(a.status === 'comece') d.push('O primeiro depósito é o mais importante. Mesmo pouco, ele tira a meta do papel.');
+  if(a.pct >= 50 && a.pct < 100) d.push('Já passou da metade. Daqui para frente, cada depósito pesa mais na barra.');
+  return d;
+}
+function renderMetaDetalhe(g){
+  const a = analisarMeta(g), [st, cor] = STATUS_META[g.concluido ? 'feita' : a.status];
+  const ap = (g.aportes || []).slice().sort((x, y) => y.data.localeCompare(x.data));
+  const linhas = [];
+  linhas.push(['Guardado', BRLo(a.tem)]);
+  linhas.push(['Falta', BRLo(a.falta)]);
+  if(g.prazo) linhas.push(['Prazo', nomeMesAno(g.prazo) + (a.nPrazo ? ' · ' + a.nPrazo + (a.nPrazo > 1 ? ' meses' : ' mês') : '')]);
+  if(a.precisa != null && a.falta > 0) linhas.push(['Guardar por mês', BRLo(a.precisa) + (g.rende && a.r > 0 ? ' (já com rendimento)' : '')]);
+  linhas.push(['Seu ritmo', a.ritmo > 0 ? BRLo(a.ritmo) + ' por mês' : 'ainda sem depósitos']);
+  if(a.falta > 0) linhas.push(['Previsão', a.eta != null ? nomeMesAno(somarMes(mesAtualReal(), a.eta)) : 'sem previsão ainda']);
+  const dicas = dicasMeta(g, a);
+  return `<button onclick="state.metaAberta=null;render()" style="background:none;border:0;color:#8892a4;font-family:inherit;font-size:14px;padding:0 0 12px;cursor:pointer;">‹ Metas</button>
+  <div class="card">
+    <div style="display:flex;gap:12px;align-items:center;">
+      <div style="font-size:40px;line-height:1;">${g.icone || '🎯'}</div>
+      <div style="flex:1;min-width:0;"><div style="font-size:19px;font-weight:800;">${escCli(g.nome)}</div><div class="muted small">${TIPOS_META[g.tipo]?.t || ''}${g.rende ? ' · rendendo' : ''}</div></div>
+      <span style="font-size:11px;font-weight:700;color:${cor};background:${cor}1f;border-radius:999px;padding:4px 10px;">${st}</span>
+    </div>
+    <div style="font-size:30px;font-weight:800;color:${cor};margin-top:14px;">${Math.floor(a.pct)}%</div>
+    <div class="progress-track"><div class="progress-fill" style="width:${a.pct}%;background:${cor};"></div></div>
+    ${graficoMeta(g, a)}
+    <div style="margin-top:10px;">${linhas.map(([k, v]) => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid rgba(255,255,255,.05);font-size:13px;"><span class="muted">${k}</span><b>${v}</b></div>`).join('')}</div>
+    ${g.concluido ? '' : `<div style="display:flex;gap:8px;margin-top:12px;">
+      <button class="btn btn-primary" style="flex:2;" onclick="guardarNaMeta('${g.id}')">+ Guardar</button>
+      <button class="btn btn-secondary" style="flex:1;color:#c8d4e8;" onclick="tirarDaMeta('${g.id}')">Tirar</button></div>`}
+    ${a.status === 'feita' && !g.concluido ? `<button class="btn btn-secondary" style="margin-top:8px;border-color:#2ee6ad;color:#2ee6ad;" onclick="concluirMeta('${g.id}')">🏆 Marcar como conquistada</button>` : ''}
+  </div>
+  ${dicas.length ? `<div class="card"><div class="section-title">💡 PARA CHEGAR MAIS RÁPIDO</div>${dicas.map(t => `<div style="font-size:13px;line-height:1.5;color:#c8d4e8;padding:8px 0;border-top:1px solid rgba(255,255,255,.05);">${t}</div>`).join('')}</div>` : ''}
+  <div class="card"><div class="section-title">HISTÓRICO</div>
+    ${ap.length ? ap.map(x => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.05);font-size:13px;"><span class="muted">${x.data.split('-').reverse().join('/')}</span><span style="display:flex;gap:10px;align-items:center;"><b style="color:${x.valor < 0 ? '#ff4d6d' : '#2ee6ad'};">${x.valor < 0 ? '− ' : '+ '}${BRLo(Math.abs(x.valor))}</b><button onclick="apagarAporteMeta('${g.id}','${x.id}')" style="background:none;border:0;color:#6b7a92;font-size:15px;cursor:pointer;" aria-label="Apagar">✕</button></span></div>`).join('') : '<div class="muted small">Nenhum depósito ainda.</div>'}
+    ${g.inicial > 0 ? `<div style="display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid rgba(255,255,255,.05);font-size:13px;"><span class="muted">Já tinha ao criar</span><b>${BRLo(g.inicial)}</b></div>` : ''}
+  </div>
+  <div style="display:flex;gap:8px;margin-bottom:90px;">
+    <button class="btn btn-secondary" style="flex:1;color:#c8d4e8;" onclick="abrirFormMeta('${g.id}')">Editar</button>
+    <button class="btn btn-secondary" style="flex:1;color:#ff4d6d;" onclick="excluirMeta('${g.id}')">Excluir</button>
+  </div>`;
+}
+function salvarObjetivos(){ saveSettings(); saveFixedToFirestore(); render(); }
+
+// Formulário de nova meta ou edição.
+function abrirFormMeta(id, modelo){
+  const g = id ? objetivos().find(x => x.id === id) : null;
+  const md = modelo != null ? MODELOS_META[modelo] : null;
+  const v = g || { tipo: md ? md.tipo : 'valor', nome: md ? md.n : '', icone: md ? md.i : '', alvo: '', inicial: '', prazo: '', rende: false };
+  if(!g && md && md.n === 'Reserva de emergência'){
+    const sm = gastoMensalMedio(); if(sm > 0) v.alvo = Math.round(sm * 6 / 100) * 100;
+  }
+  const fmt = x => x ? Number(x).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+  fecharFormMeta();
+  const d = document.createElement('div'); d.id = 'formMeta';
+  d.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;';
+  d.addEventListener('click', e => { if(e.target === d) fecharFormMeta(); });
+  d.innerHTML = `<div class="edit-modal" style="width:100%;max-width:520px;max-height:92vh;overflow:auto;background:#0d1525;border:1px solid rgba(255,255,255,.1);border-bottom:none;border-radius:22px 22px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px));">
+    <div style="font-size:18px;font-weight:800;margin-bottom:12px;">${g ? 'Editar meta' : 'Nova meta'}</div>
+    <div class="input-label">TIPO</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px;">${Object.entries(TIPOS_META).map(([k, t]) => `<button data-tipo="${k}" onclick="escolherTipoMeta('${k}')" style="padding:10px 4px;border-radius:12px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer;border:1px solid ${v.tipo === k ? '#2ee6ad' : 'rgba(255,255,255,.1)'};background:${v.tipo === k ? 'rgba(46,230,173,.12)' : 'rgba(255,255,255,.03)'};color:${v.tipo === k ? '#2ee6ad' : '#c5cfdd'};"><div style="font-size:20px;">${t.i}</div>${t.t}</button>`).join('')}</div>
+    <div class="input-label">NOME DA META</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px;"><input id="mIcone" class="input" style="width:56px;text-align:center;font-size:20px;" maxlength="4" value="${escCli(v.icone || '')}" placeholder="🎯"><input id="mNome" class="input" style="flex:1;" maxlength="40" value="${escCli(v.nome)}" placeholder="Ex: Viagem para Maragogi"></div>
+    <div class="grid2">
+      <div><div class="input-label">VALOR DA META</div><input id="mAlvo" class="input" inputmode="numeric" placeholder="0,00" value="${fmt(v.alvo)}" oninput="maskMoney(this)"></div>
+      <div><div class="input-label">JÁ TENHO</div><input id="mInicial" class="input" inputmode="numeric" placeholder="0,00" value="${fmt(v.inicial)}" oninput="maskMoney(this)"></div>
+    </div>
+    <div class="input-label" style="margin-top:10px;">QUERO CHEGAR LÁ EM</div>
+    <input id="mPrazo" class="input" type="month" min="${somarMes(mesAtualReal(), 1)}" value="${v.prazo || ''}">
+    <div class="muted small" style="margin-top:4px;">Pode deixar sem data. Aí o app mostra quando chega no seu ritmo.</div>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:#c8d4e8;"><input id="mRende" type="checkbox" ${v.rende ? 'checked' : ''} style="width:18px;height:18px;accent-color:#2ee6ad;"> O dinheiro fica rendendo (CDB, Tesouro, caixinha)</label>
+    ${!g ? `<div class="muted small" style="margin-top:12px;">Ideias:</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${MODELOS_META.map((m, k) => `<button onclick="abrirFormMeta(null,${k})" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:6px 10px;color:#c8d4e8;font-family:inherit;font-size:12px;cursor:pointer;">${m.i} ${m.n}</button>`).join('')}</div>` : ''}
+    <div id="mErro" style="color:#ff4d6d;font-size:12px;margin-top:10px;min-height:14px;"></div>
+    <button class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="salvarFormMeta('${g ? g.id : ''}')">${g ? 'Salvar' : 'Criar meta'}</button>
+  </div>`;
+  d.dataset.tipo = v.tipo;
+  document.body.appendChild(d);
+}
+function escolherTipoMeta(k){
+  const d = document.getElementById('formMeta'); if(!d) return;
+  d.dataset.tipo = k;
+  d.querySelectorAll('[data-tipo]').forEach(b => { const on = b.dataset.tipo === k; b.style.borderColor = on ? '#2ee6ad' : 'rgba(255,255,255,.1)'; b.style.background = on ? 'rgba(46,230,173,.12)' : 'rgba(255,255,255,.03)'; b.style.color = on ? '#2ee6ad' : '#c5cfdd'; });
+  const ic = document.getElementById('mIcone'); if(ic && !ic.value) ic.placeholder = TIPOS_META[k].i;
+}
+function fecharFormMeta(){ document.getElementById('formMeta')?.remove(); }
+function gastoMensalMedio(){
+  const atual = mesAtualReal(); let s = 0, n = 0;
+  for(let i = 1; i <= 3; i++){ const mes = somarMes(atual, -i), txs = getMonthTx(mes); if(!txs.length) continue; s += saidaDoMes(txs, mes); n++; }
+  return n ? s / n : 0;
+}
+function salvarFormMeta(id){
+  const d = document.getElementById('formMeta'); if(!d) return;
+  const erro = t => { document.getElementById('mErro').textContent = t; };
+  const nome = document.getElementById('mNome').value.trim().slice(0, 40);
+  const alvo = parseMaskedMoney(document.getElementById('mAlvo').value) || 0;
+  const inicial = Math.max(0, parseMaskedMoney(document.getElementById('mInicial').value) || 0);
+  const prazo = document.getElementById('mPrazo').value || '';
+  if(!nome) return erro('Dê um nome para a meta');
+  if(!(alvo > 0)) return erro('Coloque o valor da meta');
+  if(prazo && prazo <= mesAtualReal()) return erro('O prazo precisa ser de um mês que ainda vem');
+  const tipo = d.dataset.tipo || 'valor';
+  const icone = document.getElementById('mIcone').value.trim() || TIPOS_META[tipo].i;
+  const rende = document.getElementById('mRende').checked;
+  if(id){
+    const g = objetivos().find(x => x.id === id); if(!g) return;
+    Object.assign(g, { tipo, nome, icone, alvo, inicial, prazo, rende });
+    if(g.concluido && guardadoMeta(g) < alvo) delete g.concluido;
+  } else {
+    const g = { id: 'mt' + Date.now().toString(36), tipo, nome, icone, alvo, inicial, prazo, rende, aportes: [], criado: todayStr() };
+    objetivos().push(g); state.metaAberta = g.id;
+  }
+  fecharFormMeta();
+  state.view = 'metas';
+  salvarObjetivos();
+  mostrarAviso(id ? 'Meta atualizada' : 'Meta criada. Agora é guardar', '#00e09e');
+}
+async function guardarNaMeta(id){
+  const g = objetivos().find(x => x.id === id); if(!g) return;
+  const r = await pedirValor('Quanto você guardou para "' + g.nome + '"?', '');
+  if(r === null) return;
+  const v = typeof r === 'number' ? r : parseMaskedMoney(String(r));
+  if(!(v > 0)) return;
+  const antes = analisarMeta(g).pct;
+  (g.aportes = g.aportes || []).push({ id: 'ap' + Date.now().toString(36), data: todayStr(), valor: Math.round(v * 100) / 100 });
+  salvarObjetivos();
+  // Separar o dinheiro: sai do saldo do mês, como os investimentos.
+  if(confirm('Tirar ' + BRL(v) + ' do saldo do mês?\n\nOK: separei esse dinheiro (conta como guardado, sai do saldo).\nCancelar: só anotar na meta.')) lancarAporte(g.nome, v);
+  celebrarMeta(g, antes);
+}
+async function tirarDaMeta(id){
+  const g = objetivos().find(x => x.id === id); if(!g) return;
+  const r = await pedirValor('Quanto você tirou de "' + g.nome + '"?', '');
+  if(r === null) return;
+  const v = typeof r === 'number' ? r : parseMaskedMoney(String(r));
+  if(!(v > 0)) return;
+  g.aportes = g.aportes || [];
+  g.aportes.push({ id: 'ap' + Date.now().toString(36), data: todayStr(), valor: -Math.min(v, guardadoMeta(g)) });
+  salvarObjetivos();
+}
+function apagarAporteMeta(id, apId){
+  const g = objetivos().find(x => x.id === id); if(!g) return;
+  const a = (g.aportes || []).find(x => x.id === apId); if(!a) return;
+  if(!confirm('Apagar o registro de ' + BRL(Math.abs(a.valor)) + ' do dia ' + a.data.split('-').reverse().join('/') + '?')) return;
+  g.aportes = g.aportes.filter(x => x.id !== apId);
+  salvarObjetivos();
+}
+function excluirMeta(id){
+  const g = objetivos().find(x => x.id === id); if(!g) return;
+  if(!confirm('Excluir a meta "' + g.nome + '"? O histórico dela some junto.')) return;
+  state.settings.objetivos = objetivos().filter(x => x.id !== id);
+  state.metaAberta = null;
+  salvarObjetivos();
+}
+function concluirMeta(id){
+  const g = objetivos().find(x => x.id === id); if(!g) return;
+  g.concluido = todayStr();
+  salvarObjetivos();
+  tocarEvento('tudoPago', somConquista);
+  mostrarAviso('🏆 ' + g.nome + ': conquistada!', '#00e09e', 4000);
+}
+function celebrarMeta(g, antes){
+  const depois = analisarMeta(g).pct;
+  const marco = [100, 75, 50, 25].find(m => antes < m && depois >= m);
+  if(!marco){ mostrarAviso('Guardado. Mais perto de ' + g.nome, '#00e09e'); return; }
+  if(marco === 100){ tocarEvento('tudoPago', somConquista); mostrarAviso('🎉 Você chegou no valor de ' + g.nome + '!', '#00e09e', 4500); return; }
+  try{ somConquista(); }catch(e){}
+  mostrarAviso({ 25:'Um quarto do caminho! 💪', 50:'Metade do caminho! 🚀', 75:'Falta só um quarto! 🔥' }[marco] + ' ' + g.nome, '#00e09e', 4000);
+}
+// Cartão pequeno no Início: a meta mais perto de bater.
+function cartaoMetasInicio(){
+  const at = objetivos().filter(g => !g.concluido);
+  if(!at.length) return '';
+  const g = at.map(g => [g, analisarMeta(g)]).sort((x, y) => y[1].pct - x[1].pct)[0];
+  const [m, a] = g, [st, cor] = STATUS_META[a.status];
+  return `<div class="card" onclick="state.metaAberta='${m.id}';navigate('metas')" style="cursor:pointer;">
+    <div style="display:flex;justify-content:space-between;align-items:center;"><div class="section-title" style="margin:0;">🎯 SUA META</div><span style="font-size:10px;font-weight:700;color:${cor};">${st}</span></div>
+    <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:14px;"><b>${m.icone || '🎯'} ${escCli(m.nome)}</b><span><b>${Math.floor(a.pct)}%</b></span></div>
+    <div class="progress-track" style="margin-top:8px;"><div class="progress-fill" style="width:${a.pct}%;background:${cor};"></div></div>
+    <div class="muted small" style="margin-top:6px;">${BRLo(a.tem)} de ${BRLo(a.alvo)}${at.length > 1 ? ' · mais ' + (at.length - 1) + (at.length > 2 ? ' metas' : ' meta') : ''}</div>
+  </div>`;
+}
+
+// ═══════════════════════════════════════════════════
 // IMPORTAR EXTRATO (OFX ou CSV)
 // ═══════════════════════════════════════════════════
 // O arquivo é lido aqui no aparelho. Nada é enviado ao banco e o app não
@@ -6644,7 +7024,7 @@ function renderFixedList(){
 // PAINEL DO MAIS
 // ═══════════════════════════════════════════════════
 // O botão Mais abre um painel com os blocos. Cada bloco leva a uma tela.
-const VISTAS_DO_MAIS = ['settings', 'charts', 'aprender', 'compras'];
+const VISTAS_DO_MAIS = ['history', 'settings', 'charts', 'aprender', 'compras'];
 function navAtivo(id){ return id === 'mais' ? VISTAS_DO_MAIS.includes(state.view) : state.view === id; }
 // ── INSTALAR O APP ───────────────────────────────────────────────────────
 // Chrome, Edge e Android oferecem a instalação por um evento do navegador;
@@ -6721,6 +7101,7 @@ function abrirMais(){
   fecharMais();
   const ap = progressoAprender(), cp = (state.settings.compras || []).filter(i => !i.ok).length;
   const blocos = [
+    { v:'history',  i:'📋', t:'Histórico', s:'Tudo que entrou e saiu' },
     { v:'aprender', i:'🎓', t:'Aprender', s: ap.feitas ? ap.feitas + ' de ' + ap.total + ' aulas' : ap.total + ' aulas em vídeo' },
     { v:'compras',  i:'🛒', t:'Lista de compras', s: cp ? cp + (cp > 1 ? ' itens' : ' item') + ' na lista' : 'Nada na lista' },
     { v:'charts',   i:'📊', t:'Gráficos', s:'Para onde o dinheiro foi' },
@@ -7512,7 +7893,7 @@ function posicionarIndicador(){
 // Rotação de tela muda as larguras
 window.addEventListener('resize', posicionarIndicador);
 
-function navigate(view){state.view=view;state.lastResult=null;state.listening=false;render();}
+function navigate(view){if(view!=='metas')state.metaAberta=null;state.view=view;state.lastResult=null;state.listening=false;render();}
 function navMonth(dir){const[y,m]=state.month.split('-').map(Number),dt=new Date(y,m-1+dir,1);state.month=getYM(dt);render();}
 function setMonthRef(val){state.month=val;render();}
 // Toque no nome do mês: abre o seletor de mês do próprio aparelho.
@@ -8148,7 +8529,7 @@ async function setupPushNotifications(){
 // compara três versões: a última que este aparelho viu na nuvem (base), a
 // deste aparelho (local) e a que está na nuvem agora. Só o que mudou aqui
 // é levado; o que o parceiro mudou lá é mantido.
-const CAMPOS_CASA = ['fixedExpenses','paidValores','paidEm','compras','mercados','precos','notasCompra','prodDiferentes','faturaAjuste','investimentos','metas','modoPro','clientes','clientesPagos','agenda','profissao','termoPro','cards','paidFixed'];
+const CAMPOS_CASA = ['fixedExpenses','paidValores','paidEm','compras','mercados','precos','notasCompra','prodDiferentes','faturaAjuste','investimentos','metas','objetivos','modoPro','clientes','clientesPagos','agenda','profissao','termoPro','cards','paidFixed'];
 function _J(v){ return JSON.stringify(v === undefined ? null : v); }
 function _ehObj(v){ return v !== null && typeof v === 'object' && !Array.isArray(v); }
 function _chaveItem(x){ if(!_ehObj(x)) return undefined; const k = x.id != null ? x.id : (x.nome != null ? x.nome : x.name); return k == null ? undefined : String(k); }
@@ -8207,7 +8588,7 @@ function mesclar3(base, local, nuvem){
   return local;   // valor simples mudou dos dois lados: vale o deste aparelho
 }
 
-const PADRAO_CASA = { fixedExpenses:[], paidValores:{}, paidEm:{}, compras:[], mercados:{}, precos:{}, notasCompra:[], prodDiferentes:{}, faturaAjuste:{}, investimentos:[], metas:{}, modoPro:false, clientes:[], clientesPagos:{}, agenda:[], profissao:'', termoPro:'aula', cards:[], paidFixed:{} };
+const PADRAO_CASA = { fixedExpenses:[], paidValores:{}, paidEm:{}, compras:[], mercados:{}, precos:{}, notasCompra:[], prodDiferentes:{}, faturaAjuste:{}, investimentos:[], metas:{}, objetivos:[], modoPro:false, clientes:[], clientesPagos:{}, agenda:[], profissao:'', termoPro:'aula', cards:[], paidFixed:{} };
 function valorLocalCasa(f){
   const v = f === 'paidFixed' ? _paidFixedCloud : state.settings[f];
   return v === undefined || v === null ? PADRAO_CASA[f] : (f === 'modoPro' ? !!v : v);
@@ -9542,6 +9923,7 @@ function montarDemo(){
   // Uma casa de mentira com duas pessoas, para a tela da casa ter o que mostrar.
   _casaDoc = { codigo:'CASA24', membros:['demo-1','demo-2'] };
   montarDemoMercado(hoje);
+  montarDemoMetas();
   state.view = 'dashboard';
 }
 // Dois mercados com notas lidas, para a lista dar dica de preço e a
@@ -9557,6 +9939,18 @@ function notaDeDemonstracao(){
   const itens = [['CAFE 3 CORACOES TRAD 500G', 1, 15.98], ['ARROZ PARBOILIZADO CAMIL 5KG', 1, 24.90], ['LEITE INT ITALAC 1L', 6, 4.79], ['FEIJAO CARIOCA KICALDO 1KG', 2, 7.99], ['DETERGENTE YPE NEUTRO 500ML', 3, 2.39], ['BANANA PRATA KG', 1.25, 5.98]]
     .map(([nome, qtd, unit]) => ({ nome, cod: '', qtd, un: 'UN', unit, valor: Math.round(qtd * unit * 100) / 100 }));
   return { ok: true, mercado: 'ATACADAO S.A.', cnpj: '75315333000109', cidade: 'MACEIO', data: iso, pagamento: 'Cartão de Débito', chave: 'DEMO' + Date.now(), itens, total: Math.round(itens.reduce((s, i) => s + i.valor, 0) * 100) / 100 };
+}
+function montarDemoMetas(){
+  const mes = mesAtualReal(), d = (n, dia) => somarMes(mes, -n) + '-' + String(dia).padStart(2, '0');
+  const aps = (lista) => lista.map(([n, dia, v], k) => ({ id: 'dap' + k + n, data: d(n, dia), valor: v }));
+  state.settings.objetivos = [
+    { id:'dm_reserva', tipo:'valor', nome:'Reserva de emergência', icone:'🛟', alvo:15000, inicial:3000, prazo: somarMes(mes, 14), rende:true, criado: d(5, 3),
+      aportes: aps([[5,5,600],[4,5,600],[3,6,700],[2,5,600],[1,5,650],[0,5,600]]) },
+    { id:'dm_viagem', tipo:'objetivo', nome:'Viagem para Maragogi', icone:'🏖️', alvo:4800, inicial:0, prazo: somarMes(mes, 7), rende:false, criado: d(3, 10),
+      aportes: aps([[3,12,400],[2,11,350],[1,12,300],[0,8,250]]) },
+    { id:'dm_moto', tipo:'bem', nome:'Moto nova', icone:'🏍️', alvo:18000, inicial:1500, prazo: somarMes(mes, 24), rende:true, criado: d(2, 1),
+      aportes: aps([[2,2,300],[1,3,300]]) }
+  ];
 }
 function montarDemoMercado(hoje){
   const dia = n => { const d = new Date(hoje); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };

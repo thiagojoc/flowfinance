@@ -533,10 +533,73 @@ function _abaNewsletter() {
   if (aba.getLastRow() === 0) { aba.appendRow(['Data (aaaa-mm-dd)', 'Assunto', 'Título', 'Texto (um parágrafo por linha)', 'Enviados (não mexer)']); aba.setFrozenRows(1); }
   return aba;
 }
+
+// ── Metas: e-mail de virada de ano (31/12) e resumo do mês (dia 1) ───────
+// Desligado até aprovação: só roda dentro de rotinaRelacionamento.
+function _fsValor(v) {
+  if (!v) return null;
+  if (v.stringValue !== undefined) return v.stringValue;
+  if (v.integerValue !== undefined) return Number(v.integerValue);
+  if (v.doubleValue !== undefined) return Number(v.doubleValue);
+  if (v.booleanValue !== undefined) return v.booleanValue;
+  if (v.nullValue !== undefined) return null;
+  if (v.arrayValue) return (v.arrayValue.values || []).map(_fsValor);
+  if (v.mapValue) { var o = {}, f = v.mapValue.fields || {}; Object.keys(f).forEach(function (k) { o[k] = _fsValor(f[k]); }); return o; }
+  return null;
+}
+function _brlEmail(v) { return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+function _guardadoMeta(g) { return (Number(g.inicial) || 0) + (g.aportes || []).reduce(function (s, a) { return s + (Number(a.valor) || 0); }, 0); }
+function _mesesAte(de, ate) { var a = de.split('-').map(Number), b = ate.split('-').map(Number); return (b[0] - a[0]) * 12 + (b[1] - a[1]); }
+function rotinaMetas(users, hoje) {
+  var anoNovo = hoje.slice(5) === '12-31', virada = hoje.slice(8) === '01';
+  if (!anoNovo && !virada) return 0;
+  var chave = anoNovo ? 'ano-' + hoje.slice(0, 4) : hoje.slice(0, 7);
+  var mesPassado = Utilities.formatDate(new Date(new Date(hoje + 'T12:00:00').getTime() - 5 * 864e5), 'America/Sao_Paulo', 'yyyy-MM');
+  var mesAtual = hoje.slice(0, 7), casas = {}, enviados = 0;
+  users.forEach(function (u) {
+    if (!u.email || u.sairEmails || u.casaId === '' || u.metasEmail === chave || enviados >= 80) return;
+    try {
+      var doc = _docFirestore('users/' + u.uid), off = (_fsValor(doc && doc.fields && doc.fields.avisosOff) || []);
+      if (off.indexOf('metas') >= 0) return;
+      if (!(u.casaId in casas)) { var c = _docFirestore('casas/' + u.casaId); casas[u.casaId] = (_fsValor(c && c.fields && c.fields.objetivos) || []).filter(function (g) { return g && !g.concluido && g.alvo > 0; }); }
+      var metas = casas[u.casaId];
+      if (!metas.length) return;
+      var nome = (u.nome || '').split(' ')[0];
+      var linhas = metas.map(function (g) {
+        var tem = _guardadoMeta(g), pct = Math.min(100, Math.floor(tem / g.alvo * 100));
+        var noMes = (g.aportes || []).filter(function (a) { return String(a.data).slice(0, 7) === mesPassado; }).reduce(function (s, a) { return s + (Number(a.valor) || 0); }, 0);
+        var n = g.prazo ? Math.max(1, _mesesAte(mesAtual, g.prazo)) : 0, falta = Math.max(0, g.alvo - tem);
+        var extra = anoNovo
+          ? (n && falta > 0 ? 'Para chegar no prazo: ' + _brlEmail(falta / n) + ' por mês.' : falta > 0 ? 'Falta ' + _brlEmail(falta) + '.' : 'Valor atingido!')
+          : (noMes > 0 ? 'Guardou ' + _brlEmail(noMes) + ' no mês passado.' : 'Nada guardado no mês passado.') + (n && falta > 0 ? ' O prazo pede ' + _brlEmail(falta / n) + ' por mês.' : '');
+        return '<div style="margin:0 0 12px;padding:14px 16px;border-radius:14px;background:' + COR.peca + ';border:1px solid ' + COR.linha + ';font-family:Arial,Helvetica,sans-serif">' +
+          '<div style="font-size:15px;font-weight:bold;color:' + COR.tinta + '">' + (g.icone || '🎯') + ' ' + String(g.nome || 'Meta').replace(/[<>&]/g, '') + '</div>' +
+          '<div style="font-size:13px;color:' + COR.apoio + ';margin-top:4px">' + _brlEmail(tem) + ' de ' + _brlEmail(g.alvo) + ' · <b style="color:' + COR.verde + '">' + pct + '%</b></div>' +
+          '<div style="height:8px;border-radius:8px;background:#e1e6e3;margin-top:8px;overflow:hidden"><div style="height:8px;width:' + pct + '%;background:' + COR.verde + '"></div></div>' +
+          '<div style="font-size:12px;color:' + COR.apoio + ';margin-top:8px">' + extra + '</div></div>';
+      }).join('');
+      var total = metas.reduce(function (s, g) { return s + _guardadoMeta(g); }, 0);
+      var oi = '<p style="margin:0 0 16px">' + (nome ? 'Oi, ' + nome + ', tudo bem?' : 'Oi, tudo bem?') + '</p>';
+      var ano = Number(hoje.slice(0, 4));
+      var o = anoNovo ? {
+        assunto: 'Suas metas para ' + (ano + 1) + ' já começaram 🎆', selo: 'Feliz ano novo', titulo: 'O ano vira.<br>As metas continuam.', previa: 'Você entra em ' + (ano + 1) + ' com ' + _brlEmail(total) + ' guardados.',
+        corpo: oi + paragrafos(['Enquanto todo mundo promete que "ano que vem vai ser diferente", você já tem ' + _brlEmail(total) + ' guardados nas suas metas. Isso não é promessa, é prova.', 'Olha onde cada uma está:']) + linhas + paragrafos(['Uma dica para janeiro: guarde no dia que o dinheiro cai, não no fim do mês. O que sobra no fim do mês costuma ser zero. Feliz ' + (ano + 1) + '!'])
+      } : {
+        assunto: 'Como suas metas fecharam o mês 🎯', selo: 'Resumo das metas', titulo: 'Suas metas<br>no fim do mês.', previa: 'Somando tudo, ' + _brlEmail(total) + ' guardados.',
+        corpo: oi + paragrafos(['Mês novo, hora de conferir. Somando tudo, você tem ' + _brlEmail(total) + ' guardados nas metas.']) + linhas + paragrafos(['Abra a aba Metas para ver a previsão de cada uma e onde dá para apertar um pouco.'])
+      };
+      enviarParaCliente({ to: u.email, subject: o.assunto, htmlBody: moldura({ selo: o.selo, titulo: o.titulo, previa: o.previa, corpo: o.corpo, botao: 'Abrir minhas metas',
+        rodape: 'Você recebe este e-mail porque tem metas no FlowCents. Para não receber mais, desligue em Ajustes > Lembretes ou responda com a palavra sair.' }) });
+      _marcarUsuario(u.uid, 'metasEmail', chave); enviados++;
+    } catch (err) { console.warn('metas ' + u.uid + ': ' + err); }
+  });
+  return enviados;
+}
 function rotinaRelacionamento() {
   var hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
-  var users = _usuariosFirestore(['email', 'nome', 'ultimoAcesso', 'criadoEm', 'sumidoEmail', 'cadastroParabens', 'sairEmails']);
+  var users = _usuariosFirestore(['email', 'nome', 'ultimoAcesso', 'criadoEm', 'sumidoEmail', 'cadastroParabens', 'sairEmails', 'casaId', 'metasEmail']);
   var enviados = 0, LIMITE = 80;
+  try { enviados += rotinaMetas(users, hoje); } catch (err) { console.warn('metas: ' + err); }
   users.forEach(function (u) {
     if (!u.email || u.sairEmails || enviados >= LIMITE) return;
     var nome = (u.nome || '').split(' ')[0];
