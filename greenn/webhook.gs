@@ -418,6 +418,54 @@ function destaque(t) {
   return '<div style="margin:4px 0 18px;padding:16px 18px;border-radius:14px;background:' + COR.noite + ';font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#ffffff">' + t + '</div>';
 }
 
+// ── Painel do dono ───────────────────────────────────────────────────────
+// Aba "Painel" desta planilha, que só a conta do suporte vê: resumo no topo e
+// uma linha por usuário. Atualiza a cada hora depois de instalarPainel().
+function instalarPainel() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'atualizarPainel') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('atualizarPainel').timeBased().everyHours(1).create();
+  atualizarPainel();
+}
+function atualizarPainel() {
+  var hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  var users = _usuariosFirestore(['email', 'nome', 'sobrenome', 'celular', 'uf', 'cidade', 'instagram', 'profissao', 'criadoEm', 'ultimoAcesso', 'casaId']);
+  var vendas = abaVendas().getDataRange().getValues().slice(1);
+  var porEmail = {};
+  vendas.forEach(function (v) { var e = String(v[5] || '').toLowerCase(); if (e) porEmail[e] = { status: String(v[2]), plano: String(v[3]), quando: v[0] instanceof Date ? Utilities.formatDate(v[0], 'America/Sao_Paulo', 'yyyy-MM-dd') : String(v[0]).slice(0, 10) }; });
+  var linhas = users.map(function (u) {
+    var v = porEmail[String(u.email || '').toLowerCase()] || {};
+    var dias = u.ultimoAcesso ? _dias(u.ultimoAcesso, hoje) : '';
+    var situacao = dias === '' ? 'nunca abriu' : dias <= 7 ? 'ativo' : dias <= 30 ? 'esfriando' : 'parado';
+    return [((u.nome || '') + ' ' + (u.sobrenome || '')).trim(), u.email, u.celular, u.cidade + (u.uf ? '/' + u.uf : ''), u.instagram, u.profissao,
+      String(u.criadoEm).slice(0, 10), String(u.ultimoAcesso).slice(0, 10), dias, situacao, v.plano || '', v.status || '', v.quando || '', u.casaId ? 'sim' : ''];
+  }).sort(function (a, b) { return String(b[7]).localeCompare(String(a[7])); });
+  var conta = function (f) { return linhas.filter(f).length; };
+  var pagas = vendas.filter(function (v) { return String(v[2]) === 'paga'; }), reemb = vendas.filter(function (v) { return /reemb|refund/i.test(String(v[2])); });
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName('Painel') || ss.insertSheet('Painel', 0);
+  aba.clear();
+  var resumo = [
+    ['Atualizado em', Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm')],
+    ['Contas criadas', linhas.length],
+    ['Ativos (abriram nos últimos 7 dias)', conta(function (l) { return l[9] === 'ativo'; })],
+    ['Esfriando (8 a 30 dias)', conta(function (l) { return l[9] === 'esfriando'; })],
+    ['Parados (mais de 30 dias)', conta(function (l) { return l[9] === 'parado'; })],
+    ['Vendas pagas', pagas.length],
+    ['Plano casal', pagas.filter(function (v) { return /casal/i.test(String(v[3])); }).length],
+    ['Plano individual', pagas.filter(function (v) { return /individual/i.test(String(v[3])); }).length],
+    ['Reembolsos', reemb.length],
+    ['Vendas nos últimos 7 dias', pagas.filter(function (v) { return v[0] instanceof Date && (Date.now() - v[0].getTime()) < 7 * 86400000; }).length]
+  ];
+  aba.getRange(1, 1, resumo.length, 2).setValues(resumo);
+  aba.getRange(1, 1, resumo.length, 1).setFontWeight('bold');
+  var cab = ['Nome', 'E-mail', 'Celular', 'Cidade', 'Instagram', 'Profissão', 'Criou a conta', 'Último acesso', 'Dias sem abrir', 'Situação', 'Plano', 'Status da compra', 'Data da compra', 'Em uma casa'];
+  var ini = resumo.length + 2;
+  aba.getRange(ini, 1, 1, cab.length).setValues([cab]).setFontWeight('bold').setBackground('#070b12').setFontColor('#ffffff');
+  if (linhas.length) aba.getRange(ini + 1, 1, linhas.length, cab.length).setValues(linhas);
+  aba.setFrozenRows(ini);
+  aba.autoResizeColumns(1, cab.length);
+}
+
 // ── E-mails de relacionamento (desligados até aprovação) ─────────────────
 // Rode instalarRelacionamento() uma vez para ligar. Todo dia às 10h o script
 // manda: (1) e-mail para quem sumiu há 10 dias ou mais, uma vez a cada 30
