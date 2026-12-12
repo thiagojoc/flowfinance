@@ -54,7 +54,7 @@
     input:focus,textarea:focus,select:focus{outline:none;}
 
     #app{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;}
-    .header{padding:calc(env(safe-area-inset-top,14px) + 8px) 20px 10px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;background:#080c14;}
+    .header{padding:calc(env(safe-area-inset-top,14px) + 16px) 20px 10px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;background:#080c14;}
     .logo{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:800;color:#fff;letter-spacing:-.3px;line-height:1.2;}
     .logo img{width:26px;height:26px;border-radius:7px;display:block;}
     .logo b{color:#2ee6ad;font-weight:800;}
@@ -304,6 +304,12 @@
 .frase-dia-texto{font-size:19px;font-weight:700;color:#fff;line-height:1.38;letter-spacing:-.2px}
 .frase-dia-autor{font-size:13px;color:#8fd9c0;margin-top:12px;font-weight:600}
 .frase-dia-autor:before{content:"";display:inline-block;width:18px;height:2px;background:#2ee6ad;vertical-align:middle;margin-right:8px}
+.card.minimizado{padding-top:13px!important;padding-bottom:13px!important;cursor:pointer}
+.card.minimizado > *:not(.topo-min){display:none!important}
+.card.minimizado .topo-min{margin-bottom:0!important}
+.card.minimizado .topo-min .section-title{margin-bottom:0!important}
+.btn-min{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:9px;border:0;background:rgba(255,255,255,.05);color:#8892a4;font-size:15px;line-height:30px;cursor:pointer;z-index:2;padding:0}
+.card.minimizado .btn-min{top:50%;transform:translateY(-50%)}
 </style>
 </head>
 <body>
@@ -525,7 +531,7 @@ const CATS = {
 // Helper para normalizar categoria
 function normCat(c){ return String(c||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(); }
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-const NAV = [{id:'dashboard',icon:'🏠',label:'Início'},{id:'launch',icon:'🎤',label:'Lançar'},{id:'metas',icon:'🎯',label:'Metas'},{id:'planning',icon:'🧾',label:'Contas'},{id:'mais',icon:'☰',label:'Mais'}];
+const NAV = [{id:'dashboard',icon:'🏠',label:'Início'},{id:'launch',icon:'🎤',label:'Lançar'},{id:'metas',icon:'🎯',label:'Metas'},{id:'planning',icon:'💼',label:'Finanças'},{id:'mais',icon:'☰',label:'Mais'}];
 const DEFAULT_BUDGETS = {alimentacao:0,transporte:0,saude:0,lazer:0,moradia:0,educacao:0,vestuario:0,servicos:0,pets:0,outros:0};
 // Planilha do Google é OPCIONAL e individual: cada conta guarda a sua em
 // users/{uid}.scriptUrl. Conta nova nasce sem planilha e usa só o Firestore.
@@ -1413,6 +1419,7 @@ function render(){
       </button>`).join('')}</nav>`;
   posicionarIndicador();
   try{ botaoMascote(); }catch(e){}
+  try{ aplicarMinimizar(); }catch(e){}
   if(state.view==='charts') setTimeout(initCharts,50);
   if(state.view==='settings') carregarCodigosTeste();
 }
@@ -2184,7 +2191,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212172442';
+const VERSAO_APP = '20261212173801';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -3478,7 +3485,7 @@ function passosIniciais(){
   try{ if(localStorage.getItem('ff_avatar')) temFoto = true; }catch(e){}
   return [
     { feito: temLanc,   titulo: 'Lance seu primeiro gasto',        texto: 'Digite o valor, escolha a categoria, pronto. Ou fale: "mercado 150 no pix".', acao: "navigate('launch')" },
-    { feito: temConta,  titulo: 'Cadastre uma conta a pagar',      texto: 'Aluguel, luz, cartão. O app avisa antes de vencer.',                        acao: "navigate('planning')" },
+    { feito: temConta,  titulo: 'Cadastre uma conta a pagar',      texto: 'Aluguel, luz, cartão. O app avisa antes de vencer.',                        acao: "abrirFinancas('contas')" },
     { feito: temFoto,   titulo: 'Coloque sua foto',                texto: 'Deixa o app com a sua cara. Você enquadra na hora.',                        acao: "openProfile();setTimeout(triggerAvatarUpload,400)" },
     { feito: lembretes, titulo: 'Ative os lembretes',              texto: 'Para o aviso de vencimento chegar no celular.',                             acao: "requestNotifPermission()" },
     ehSolo() ? null : { feito: emDupla,   titulo: 'Convide quem divide as contas',   texto: 'A outra pessoa entra na mesma casa, sem pagar de novo.',                    acao: "navigate('settings');setTimeout(()=>document.getElementById('cardCasa')?.scrollIntoView({behavior:'smooth'}),300)" }
@@ -3609,7 +3616,7 @@ function fecharConfig(feita){
   document.getElementById('cfgCasa')?.remove();
   try{ localStorage.setItem('ff_config_feita', '1'); }catch(e){}
   _cfg = null;
-  if(!feita) mostrarAviso('Quando quiser, as contas ficam em Contas', '#4f9eff', 3500);
+  if(!feita) mostrarAviso('Quando quiser, as contas ficam em Finanças', '#4f9eff', 3500);
 }
 async function concluirConfig(){
   cfgLerCampos();
@@ -3757,7 +3764,7 @@ function renderDashboard(){
         .sort((a,b) => a.faltam - b.faltam);
 
       if(urgentes.length){
-        html += `<div style="margin-bottom:14px;">
+        html += `<div class="card" style="padding:14px 14px 8px;"><div class="section-title">⏰ VENCENDO</div>
           ${urgentes.map(f=>{
             const cor = f.faltam === 0 ? '#ff4d6d' : '#f59e0b';
             const quando = f.faltam === 0 ? 'Vence hoje' : 'Vence amanhã';
@@ -3812,7 +3819,7 @@ function renderDashboard(){
       </div>
     </div>
     ${aPagar>0?(()=>{ const sobra = balance - aPagar, ok = sobra >= 0, cor = ok ? '#2ee6ad' : '#ff4d6d';
-      return `<div onclick="navigate('planning')" style="margin-top:12px;padding:12px 14px;border-radius:12px;cursor:pointer;background:${ok?'rgba(46,230,173,.07)':'rgba(255,77,109,.07)'};border:1px solid ${ok?'rgba(46,230,173,.22)':'rgba(255,77,109,.25)'};">
+      return `<div onclick="abrirFinancas('contas')" style="margin-top:12px;padding:12px 14px;border-radius:12px;cursor:pointer;background:${ok?'rgba(46,230,173,.07)':'rgba(255,77,109,.07)'};border:1px solid ${ok?'rgba(46,230,173,.22)':'rgba(255,77,109,.25)'};">
       <div style="font-size:11px;color:${cor};font-weight:700;letter-spacing:.4px;">DEPOIS DAS CONTAS</div>
       <div style="font-weight:700;font-size:20px;line-height:1.2;margin-top:3px;color:${cor};">${ok?'':'− '}${BRLo(Math.abs(sobra))}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.06);font-size:12px;color:#8892a4;"><span>Falta pagar este mês</span><span style="color:#f59e0b;font-weight:700;">${BRLo(aPagar)} ›</span></div>
@@ -3823,12 +3830,14 @@ function renderDashboard(){
   html += cartaoMetasInicio();
   html += renderMetaDashboard(balance - aPagar);
 
+  if(alerts.length) html += `<div class="card" style="padding:14px 14px 8px;"><div class="section-title">🚨 ORÇAMENTO</div>`;
   alerts.forEach(c=>{
     const b=budgetProgress(c.name,c.value);
     html+=b.pct>=100
       ?`<div class="budget-alert">🚨 ${c.icon} ${nomeCat(c.name)}: ${BRL(c.value)} de ${BRL(b.budget)} · estourou ${b.pct-100}%</div>`
       :`<div class="budget-warn">⚠️ ${c.icon} ${nomeCat(c.name)}: ${BRL(c.value)} de ${BRL(b.budget)} (${b.pct}%)</div>`;
   });
+  if(alerts.length) html += `</div>`;
 
 
 
@@ -4166,7 +4175,7 @@ async function handleQuickSubmit(){
   if(!_qPlace){ alert('Selecione o local onde gastou.'); return; }
   if(!_qPay){  alert('Selecione a forma de pagamento.'); return; }
   if(_qPay === 'crédito' && !(state.settings.cards||[]).length){
-    alert('Cadastre o cartão primeiro, na aba Contas, com o dia de fechamento e o de vencimento. Assim a compra entra na fatura certa.');
+    alert('Cadastre o cartão primeiro, em Finanças > Cartões, com o dia de fechamento e o de vencimento. Assim a compra entra na fatura certa.');
     return;
   }
 
@@ -4763,7 +4772,7 @@ function cartaoClientesInicio(){
   const niver = aniversariantes(0).length;
   const _atr = atrasosClientes();
   const avisos = [_atr.length ? `<span style="color:#ff4d6d;">Em atraso: ${escCli(textoAtrasos(_atr))}</span>` : '', hoje ? `<span style="color:#f59e0b;">${hoje} vence${hoje > 1 ? 'm' : ''} hoje</span>` : '', niver ? `<span style="color:#f59e0b;">🎂 ${niver} aniversário${niver > 1 ? 's' : ''} hoje</span>` : ''].filter(Boolean).join(' · ');
-  return `<div class="card" onclick="navigate('clients')" style="cursor:pointer;">
+  return `<div class="card" data-fixo="1" onclick="navigate('clients')" style="cursor:pointer;">
     <div class="section-title" style="margin-bottom:8px;">👥 CLIENTES · ${MONTHS[new Date().getMonth()].toUpperCase()}</div>
     <div class="grid2">
       <div><div style="font-size:11px;color:#8892a4;">Recebido</div><div style="font-size:18px;font-weight:800;color:#00e09e;">${BRL(r.recebido)}</div></div>
@@ -5085,7 +5094,7 @@ function respostaMascote(pergunta){
   }
   if(/(fatura|cartao)/.test(p)){
     const cs = state.settings.cards || [];
-    if(!cs.length) return R('Você ainda não cadastrou cartão. Cadastre em Contas, com o dia de fechamento e o de vencimento, e eu passo a somar as compras na fatura.', 'pensando');
+    if(!cs.length) return R('Você ainda não cadastrou cartão. Cadastre em Finanças > Cartões, com o dia de fechamento e o de vencimento, e eu passo a somar as compras na fatura.', 'pensando');
     return R(cs.map(c => `${c.nome}: ${BRL(faturaDoCartao(c.nome, mes).total)} na fatura deste mês (fecha dia ${c.fechamento}, vence dia ${c.vencimento})`).join('. ') + '.', 'pensando');
   }
   const tot = getCatTotals(mt);
@@ -5097,7 +5106,7 @@ function respostaMascote(pergunta){
   }
   if(/(entrou|receb|ganhei|receita|renda)/.test(p)) return R(`Neste mês entrou ${BRL(entrou)}.`, entrou > 0 ? 'feliz' : 'parado');
   if(/(gastei|gasto total|saiu|despesa)/.test(p)) return R(`Neste mês já saiu ${BRL(saiu)} do seu bolso, contando contas e faturas pagas.`, 'pensando');
-  if(/(investi|guardad|patrimonio)/.test(p)) return R(totalInvestido() > 0 ? `Você tem ${BRL(totalInvestido())} anotados em investimentos.` : 'Você ainda não anotou investimentos. Dá para cadastrar em Contas, na parte de Investimentos.', 'pensando');
+  if(/(investi|guardad|patrimonio)/.test(p)) return R(totalInvestido() > 0 ? `Você tem ${BRL(totalInvestido())} anotados em investimentos.` : 'Você ainda não anotou investimentos. Dá para cadastrar em Finanças > Investimentos.', 'pensando');
   if(/(lancar|lanco|como uso|como faco|anotar)/.test(p)) return R('Toque em Lançar, digite o valor, escolha onde foi e como pagou. Se preferir, fale: "mercado 150 no pix".', 'acenando');
   if(/^(oi|ola|bom dia|boa tarde|boa noite|e ai)\b/.test(p)) return R(`Oi! Eu sou o ${NICO.nome}. Pergunte sobre o seu mês ou peça uma conta.`, 'acenando');
   return R('Essa eu ainda não sei responder. Posso dizer quanto sobra no mês, o que falta pagar, onde você mais gastou, quanto está a fatura, e fazer contas como "guardar 10000 em 12 meses" ou "200 por mês por 5 anos a 0,8%".', 'pensando');
@@ -5811,14 +5820,46 @@ function renderMetaDashboard(sobra){
       <div style="font-size:11px;color:${cor};margin-top:4px;font-weight:600;">${pct >= 100 ? 'Meta batida' : pct + '% da meta'}</div>
     </div>`;
   };
-  return `<div class="card" onclick="navigate('planning')" style="cursor:pointer;">
-    <div class="section-title" style="margin-bottom:0;">🎯 METAS E PATRIMÔNIO</div>
+  return `<div class="card" onclick="abrirFinancas('guardar')" style="cursor:pointer;">
+    <div class="section-title" style="margin-bottom:0;">💚 SOBRA E PATRIMÔNIO</div>
     ${m.mes > 0 ? barra('Guardar neste mês', sobra, m.mes) : ''}
     ${m.ano > 0 ? barra('Guardar no ano', guardadoNoAno(), m.ano) : ''}
     ${inv > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.06);"><span style="font-size:12px;color:#8892a4;">Total investido</span><span style="font-size:16px;font-weight:800;color:#38bdf8;">${BRL(inv)}</span></div>` : ''}
   </div>`;
 }
 
+// Início: tudo pode ser minimizado, menos Aprender, Frase do dia, o saldo e Clientes.
+function cardsMinimizados(){ try{ return JSON.parse(localStorage.getItem('ff_minimizados') || '[]'); }catch(e){ return []; } }
+function aplicarMinimizar(){
+  if(state.view !== 'dashboard') return;
+  const box = document.getElementById('content'); if(!box) return;
+  const mins = cardsMinimizados();
+  box.querySelectorAll(':scope > .card:not([data-fixo])').forEach(card => {
+    const tit = card.querySelector('.section-title');
+    const chave = ((tit ? tit.textContent : card.textContent) || '').replace(/[^A-Za-zÀ-ú ]/g, '').trim().slice(0, 30).toUpperCase();
+    if(!chave) return;
+    let topo = tit; while(topo && topo.parentElement !== card) topo = topo.parentElement;
+    if(!topo) topo = card.firstElementChild;
+    if(!topo) return;
+    topo.classList.add('topo-min');
+    topo.style.paddingRight = '38px';
+    const b = document.createElement('button');
+    b.className = 'btn-min topo-min'; b.setAttribute('aria-label', 'Minimizar ou abrir');
+    const ajustar = () => { const m = card.classList.contains('minimizado'); b.textContent = m ? '▾' : '▴'; };
+    b.onclick = e => {
+      e.stopPropagation();
+      const lista = cardsMinimizados().filter(x => x !== chave);
+      card.classList.toggle('minimizado');
+      if(card.classList.contains('minimizado')) lista.push(chave);
+      try{ localStorage.setItem('ff_minimizados', JSON.stringify(lista)); }catch(_){}
+      ajustar();
+    };
+    card.appendChild(b);
+    if(mins.includes(chave)) card.classList.add('minimizado');
+    card.addEventListener('click', e => { if(e.target !== b && card.classList.contains('minimizado')){ e.stopPropagation(); e.preventDefault(); b.click(); } }, true);
+    ajustar();
+  });
+}
 // ═══════════════════════════════════════════════════
 // METAS (aba própria)
 // ═══════════════════════════════════════════════════
@@ -5929,7 +5970,7 @@ function renderMetas(){
       <div style="font-size:44px;">🎯</div>
       <div style="font-size:17px;font-weight:800;margin-top:8px;">Qual é o seu próximo sonho?</div>
       <div class="muted small" style="margin:6px 0 16px;line-height:1.5;">Coloque o valor e a data. O app calcula quanto guardar por mês, avisa se você estiver ficando para trás e mostra onde dá para apertar.</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${MODELOS_META.slice(0, 6).map((m, k) => `<button onclick="abrirFormMeta(null,${k})" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px 8px;color:#e8eef8;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;">${m.i} ${m.n}</button>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${MODELOS_META.slice(0, 6).map((m, k) => `<button onclick="abrirFormMeta(null,${k})" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px 8px;color:#e8eef8;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;">${m.n}</button>`).join('')}</div>
     </div>`;
     return html;
   }
@@ -6085,7 +6126,7 @@ function abrirFormMeta(id, modelo){
     <input id="mPrazo" class="input" type="month" min="${somarMes(mesAtualReal(), 1)}" value="${v.prazo || ''}">
     <div class="muted small" style="margin-top:4px;">Pode deixar sem data. Aí o app mostra quando chega no seu ritmo.</div>
     <label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:13px;color:#c8d4e8;"><input id="mRende" type="checkbox" ${v.rende ? 'checked' : ''} style="width:18px;height:18px;accent-color:#2ee6ad;"> O dinheiro fica rendendo (CDB, Tesouro, caixinha)</label>
-    ${!g ? `<div class="muted small" style="margin-top:12px;">Ideias:</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${MODELOS_META.map((m, k) => `<button onclick="abrirFormMeta(null,${k})" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:6px 10px;color:#c8d4e8;font-family:inherit;font-size:12px;cursor:pointer;">${m.i} ${m.n}</button>`).join('')}</div>` : ''}
+    ${!g ? `<div class="muted small" style="margin-top:12px;">Ideias:</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${MODELOS_META.map((m, k) => `<button onclick="abrirFormMeta(null,${k})" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:6px 10px;color:#c8d4e8;font-family:inherit;font-size:12px;cursor:pointer;">${m.n}</button>`).join('')}</div>` : ''}
     <div id="mErro" style="color:#ff4d6d;font-size:12px;margin-top:10px;min-height:14px;"></div>
     <button class="btn btn-primary" style="width:100%;margin-top:6px;" onclick="salvarFormMeta('${g ? g.id : ''}')">${g ? 'Salvar' : 'Criar meta'}</button>
   </div>`;
@@ -6390,13 +6431,21 @@ function irParaConta(id){
   setTimeout(() => { el.style.boxShadow = ''; }, 2200);
 }
 
+// Finanças (antes Contas): primeiro os quadrados, depois a seção escolhida aberta.
+const SECOES_FIN = [
+  { k:'contas',        i:'🧾', t:'Contas a pagar', s:() => { const pi = getPaidFixed(), n = (state.settings.fixedExpenses||[]).filter(f => f.active!==false && !fixedPago(f, pi)).length; return n ? n + (n > 1 ? ' em aberto' : ' em aberto') : 'Tudo pago no mês'; } },
+  { k:'cartoes',       i:'💳', t:'Cartões',        s:() => { const n = (state.settings.cartoes||[]).length; return n ? n + (n > 1 ? ' cartões' : ' cartão') : 'Fatura e fechamento'; } },
+  { k:'parcelas',      i:'📆', t:'Parcelas',       s:() => 'O que já está comprometido' },
+  { k:'orcamento',     i:'📊', t:'Orçamento',      s:() => 'Limite por categoria' },
+  { k:'investimentos', i:'📈', t:'Investimentos',  s:() => 'O que você já tem guardado' },
+  { k:'rende',         i:'🧮', t:'Quanto rende',   s:() => 'Compare as aplicações' },
+  { k:'guardar',       i:'💚', t:'Quanto sobrar',  s:() => 'Meta de sobra do mês e do ano' }
+];
+function abrirFinancas(k){ state.financa = k || null; navigate('planning'); window.scrollTo(0, 0); }
 function renderPlanning(){
   const s = state.settings;
-  return`
-  <h2 style="font-size:18px;font-weight:700;margin-bottom:4px;">Contas</h2>
-  <p class="muted small" style="margin-bottom:20px;">Orçamento, contas a pagar e cartões</p>
-  ${cartaoVenceHoje()}
-
+  const SEC = {
+    contas: () => `
   <div class="card">
     <div class="section-title">🧾 CONTAS A PAGAR · ${MONTHS[parseInt(state.month.split('-')[1])-1]}</div>
     <p class="muted small" style="margin-bottom:10px;">Marque o que já foi pago neste mês: o valor sai do saldo na hora. A fatura de cada cartão aparece aqui sozinha, com a soma das compras. Toque no valor dela para ajustar.</p>
@@ -6419,8 +6468,8 @@ function renderPlanning(){
       </label>
       <button class="btn btn-primary" style="margin-top:2px;" onclick="addFixed()">+ Adicionar conta</button>
     </div>
-  </div>
-
+  </div>`,
+    cartoes: () => `
   <div class="card">
     <div class="section-title">💳 CARTÕES DE CRÉDITO</div>
     <p class="muted small" style="margin-bottom:12px;">A compra no crédito soma na fatura do cartão, no mês em que ela vence. Ela só sai do saldo quando você marca a fatura como paga, em Contas a pagar, logo acima.</p>
@@ -6434,40 +6483,57 @@ function renderPlanning(){
       </div>
       <button class="btn btn-primary" onclick="addCartao()">+ Adicionar cartão</button>
     </div>
-  </div>
-
+  </div>`,
+    parcelas: () => `
   <div class="card">
     <div class="section-title">📆 PARCELAS JÁ ASSUMIDAS</div>
     <p class="muted small" style="margin-bottom:12px;">O que já está comprometido nos próximos meses por compras parceladas feitas.</p>
     ${renderParcelasFuturas()}
-  </div>
-
+  </div>`,
+    guardar: () => `
   <div class="card">
-    <div class="section-title">🎯 METAS</div>
+    <div class="section-title">💚 QUANTO QUERO QUE SOBRE</div>
     <p class="muted small" style="margin-bottom:12px;">Quanto você quer que sobre. O progresso aparece na tela inicial.</p>
     ${renderMetasForm()}
-  </div>
-
+  </div>`,
+    investimentos: () => `
   <div class="card">
     <div class="section-title">📈 INVESTIMENTOS</div>
     <p class="muted small" style="margin-bottom:12px;">O que você já tem guardado. Atualize o valor quando quiser acompanhar a evolução.</p>
     ${renderInvestimentos()}
-  </div>
-
+  </div>`,
+    rende: () => `
   <div class="card">
     <div class="section-title">🧮 QUANTO RENDE</div>
     <p class="muted small" style="margin-bottom:12px;">Compare quanto o mesmo dinheiro rende em cada aplicação, com as taxas de hoje.</p>
     ${renderSimulador()}
-  </div>
-
+  </div>`,
+    orcamento: () => `
   <div class="card">
     <div class="section-title">🎯 ORÇAMENTO · ${state.month}</div>
     <p class="muted small" style="margin-bottom:14px;">Limites definidos na planilha · Gastos calculados do histórico local</p>
     <div id="budgetTable">${renderBudgetTable(s)}</div>
     <button class="btn btn-secondary" style="margin-top:8px;width:100%;" onclick="syncBudgetFromSheet()">↕️ Sincronizar limites da planilha</button>
-  </div>
-
-  `;
+  </div>`,
+  };
+  const aberta = state.financa && SEC[state.financa] ? state.financa : null;
+  if(aberta){
+    const d = SECOES_FIN.find(x => x.k === aberta);
+    return `<button onclick="state.financa=null;render();window.scrollTo(0,0)" style="background:none;border:0;color:#8892a4;font-family:inherit;font-size:14px;padding:0 0 12px;cursor:pointer;">‹ Finanças</button>
+  <h2 style="font-size:20px;font-weight:800;margin-bottom:14px;">${d.i} ${d.t}</h2>
+  ${aberta === 'contas' ? cartaoVenceHoje() : ''}
+${SEC[aberta]()}`;
+  }
+  return `
+  <h2 style="font-size:22px;font-weight:800;margin-bottom:4px;">Finanças</h2>
+  <p class="muted small" style="margin-bottom:16px;">Contas, cartões, orçamento e investimentos</p>
+  ${cartaoVenceHoje()}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:90px;">
+    ${SECOES_FIN.map(x => { let sub = ''; try{ sub = x.s(); }catch(e){} return `<button onclick="abrirFinancas('${x.k}')" style="text-align:left;background:linear-gradient(155deg,rgba(255,255,255,0.045),rgba(255,255,255,0.012));border:1px solid rgba(255,255,255,0.07);border-radius:18px;padding:16px 14px;color:#fff;font-family:inherit;cursor:pointer;min-height:112px;display:flex;flex-direction:column;justify-content:space-between;">
+      <span style="font-size:28px;line-height:1;">${x.i}</span>
+      <span><span style="display:block;font-size:15px;font-weight:700;">${x.t}</span><span style="display:block;font-size:11px;color:#8892a4;margin-top:3px;line-height:1.35;">${sub}</span></span>
+    </button>`; }).join('')}
+  </div>`;
 }
 
 // ═══════════════════════════════════════════════════
@@ -7529,7 +7595,7 @@ function renderAprender(){
 function cartaoAprender(){
   const p = progressoAprender();
   if(!p.proxima) return '';
-  return `<div class="card" onclick="abrirAula('${p.proxima.id}')" style="cursor:pointer;display:flex;gap:12px;align-items:center;padding-top:12px;padding-bottom:12px;">
+  return `<div class="card" data-fixo="1" onclick="abrirAula('${p.proxima.id}')" style="cursor:pointer;display:flex;gap:12px;align-items:center;padding-top:12px;padding-bottom:12px;">
     <div style="flex-shrink:0;width:72px;aspect-ratio:16/9;border-radius:9px;background:#141f30 url('${miniatura(p.proxima.id)}') center/cover;"></div>
     <div style="flex:1;min-width:0;">
       <div style="font-size:10.5px;color:#00e09e;font-weight:700;letter-spacing:.4px;">🎓 ${p.feitas ? 'PRÓXIMA AULA · ' + p.feitas + '/' + p.total : 'APRENDER'}</div>
@@ -8851,14 +8917,14 @@ function addFixed(){
   state.settings.fixedExpenses.push({id:novoFixedId(),name,category:cat,amount,dueDay,paymentMethod:payment,active:true,fatura:!!document.getElementById('fFatura')?.checked});
   if(prepararFaturas()) salvarCartoesNaNuvem();
   { const cb=document.getElementById('fFatura'); if(cb) cb.checked=false; }
-  saveSettings();document.getElementById('fixedList').innerHTML=renderFixedList();
+  saveSettings();{ const el = document.getElementById('fixedList'); if(el) el.innerHTML=renderFixedList(); }
   ['fName','fAmount','fDay'].forEach(id=>{const el=document.getElementById(id);if(el) el.value='';});
   saveFixedToFirestore();
 }
 
 function removeFixed(idx){
   if(!confirm('Remover esta conta?')) return;
-  state.settings.fixedExpenses.splice(idx,1);saveSettings();document.getElementById('fixedList').innerHTML=renderFixedList();
+  state.settings.fixedExpenses.splice(idx,1);saveSettings();{ const el = document.getElementById('fixedList'); if(el) el.innerHTML=renderFixedList(); }
   saveFixedToFirestore();
 }
 
@@ -8893,7 +8959,7 @@ function saveEditFixed(){
   state.settings.fixedExpenses[idx]={...f,name,amount,dueDay,paymentMethod:payment,category:cat,fatura:!!document.getElementById('efFatura')?.checked};
   if(prepararFaturas()) salvarCartoesNaNuvem();
   saveSettings();
-  document.getElementById('fixedList').innerHTML=renderFixedList();
+  { const el = document.getElementById('fixedList'); if(el) el.innerHTML=renderFixedList(); }
   closeEditFixed();
   saveFixedToFirestore();
 }

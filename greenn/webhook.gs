@@ -506,7 +506,7 @@ function emailSumido(email, nome, dias) {
     corpo: oi + paragrafos([
       'Faz ' + dias + ' dias que você não abre o FlowCents. Acontece: a vida aperta, o celular enche de coisa, e anotar gasto vai pro fim da fila.',
       'Só que os boletos não tiram férias. Então aqui vai um jeito rápido de voltar sem culpa:',
-      listaNumerada(['Abra o app e lance só o que você lembra. Não precisa ser perfeito.', 'Confira em <b>Contas</b> o que vence nos próximos dias.', 'Olhe o <b>saldo do mês</b>: em 2 minutos você sabe onde está pisando.']),
+      listaNumerada(['Abra o app e lance só o que você lembra. Não precisa ser perfeito.', 'Confira em <b>Finanças</b> o que vence nos próximos dias.', 'Olhe o <b>saldo do mês</b>: em 2 minutos você sabe onde está pisando.']),
       'Se parou porque algo travou ou ficou confuso, responda este e-mail com uma linha. A gente lê e resolve.'
     ]),
     rodape: 'Você recebe este e-mail porque tem conta no FlowCents. Se não quiser mais receber, é só responder com a palavra sair.'
@@ -799,7 +799,7 @@ var CADENCIA = [
   { dia: 1, assunto: 'O boleto não avisa. A gente avisa.', selo: 'Primeiro passo', titulo: 'O boleto não avisa.<br>A gente avisa.', botao: 'Cadastrar minhas contas', corpo: function () { return paragrafos([
     'Boleto tem um talento: vencer bem no dia em que a gente esquece dele.',
     'Então o primeiro passo é tirar isso da sua cabeça e deixar com o app. Leva dois minutos:',
-    listaNumerada(['Abra o FlowCents e toque em <b>Contas</b>.', 'Cadastre o que se repete todo mês: aluguel, luz, internet, cartão.', 'Toque em <b>Mais</b>, depois em <b>Ajustes</b>, e ligue os lembretes.']),
+    listaNumerada(['Abra o FlowCents e toque em <b>Finanças</b>, depois em <b>Contas a pagar</b>.', 'Cadastre o que se repete todo mês: aluguel, luz, internet, cartão.', 'Toque em <b>Mais</b>, depois em <b>Ajustes</b>, e ligue os lembretes.']),
     'Pronto. A partir daí o celular te cutuca antes do vencimento, e juros vira problema dos outros.',
     'Se travar em qualquer parte, responda este e-mail que a gente te ajuda.'
   ]); } },
