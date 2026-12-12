@@ -1944,6 +1944,8 @@ const AVISOS_ROTULO = [
   { k:'aniversario', t:'Parabéns no seu aniversário' },
   { k:'clientes', t:'Clientes do dia', pro:true },
   { k:'agenda', t:'Agenda do dia', pro:true },
+  { k:'estudo', t:'Lembrete para continuar as aulas do Aprender' },
+  { k:'semUso', t:'Lembrete quando eu ficar dias sem abrir o app' },
   { k:'aulas', t:'15 minutos antes de cada horário', pro:true }
 ];
 function avisosDesligados(){ return Array.isArray(state.settings.avisosOff) ? state.settings.avisosOff : []; }
@@ -2234,7 +2236,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212141434';
+const VERSAO_APP = '20261212141600';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -6894,7 +6896,70 @@ const TRILHAS = [
 const TODAS_AULAS = TRILHAS.flatMap(t => t.aulas.map(a => ({ ...a, trilha: t.id, trilhaNome: t.nome })));
 let _aulaAberta = null;
 function lerAprender(){ try{ const d = JSON.parse(localStorage.getItem('ff_aprender') || '{}') || {}; d.feitas = d.feitas || {}; d.notas = d.notas || {}; return d; }catch(e){ return { feitas:{}, notas:{} }; } }
-function gravarAprender(d){ try{ localStorage.setItem('ff_aprender', JSON.stringify(d)); }catch(e){ registrarErro('aprender: gravar', e); } }
+function gravarAprender(d){ if(!d.inicio && Object.keys(d.feitas || {}).length + (d.ultima ? 1 : 0)) d.inicio = todayStr(); try{ localStorage.setItem('ff_aprender', JSON.stringify(d)); }catch(e){ registrarErro('aprender: gravar', e); } try{ sincronizarAprender(d); }catch(e){} }
+// ── Certificado do Aprender ────────────────────────────────────────────
+// Ao concluir todas as aulas, a pessoa baixa um certificado com o nome dela.
+// É um certificado de conclusão do app, sem valor acadêmico, e diz isso.
+function nomeParaCertificado(){
+  const n = (_currentUser && _currentUser.displayName) || '';
+  return n.trim() || (MODO_DEMO ? 'Maria Oliveira' : '');
+}
+async function gerarCertificado(){
+  const p = progressoAprender();
+  if(p.feitas < p.total){ mostrarAviso('Conclua todas as aulas para liberar o certificado', '#f59e0b'); return; }
+  let nome = nomeParaCertificado();
+  if(!nome){ const r = await pedirValor('Qual nome vai no certificado?', '', 'texto'); if(r === null) return; nome = r.trim().slice(0, 60); if(!nome) return; }
+  const d = lerAprender();
+  if(!d.concluidoEm){ d.concluidoEm = todayStr(); gravarAprender(d); }
+  const W = 1600, H = 1130, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  try{ await document.fonts.ready; }catch(e){}
+  const F = (peso, tam) => `${peso} ${tam}px Sora, Inter, Arial, sans-serif`;
+  x.fillStyle = '#070b12'; x.fillRect(0, 0, W, H);
+  const g = x.createRadialGradient(W * 0.85, H * 0.1, 40, W * 0.85, H * 0.1, 900); g.addColorStop(0, 'rgba(0,224,158,.20)'); g.addColorStop(1, 'rgba(0,224,158,0)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(0,224,158,.55)'; x.lineWidth = 3; x.strokeRect(48, 48, W - 96, H - 96);
+  x.strokeStyle = 'rgba(255,255,255,.08)'; x.lineWidth = 1; x.strokeRect(64, 64, W - 128, H - 128);
+  const gl = x.createLinearGradient(0, 0, W, 0); gl.addColorStop(0, '#00e09e'); gl.addColorStop(1, '#4f9eff');
+  x.fillStyle = gl; x.fillRect(64, 64, W - 128, 8);
+  x.textAlign = 'center';
+  x.font = F(700, 44); { const w1 = x.measureText('Flow').width, w2 = x.measureText('Cents').width, x0 = W / 2 - (w1 + w2) / 2; x.textAlign = 'left'; x.fillStyle = '#ffffff'; x.fillText('Flow', x0, 190); x.fillStyle = '#2ee6ad'; x.fillText('Cents', x0 + w1, 190); x.textAlign = 'center'; }
+  x.fillStyle = '#2ee6ad'; x.font = F(700, 26); x.fillText('C E R T I F I C A D O   D E   C O N C L U S Ã O', W / 2, 290);
+  x.fillStyle = '#aab6cc'; x.font = F(400, 30); x.fillText('Certificamos que', W / 2, 390);
+  let tam = 84; x.font = F(800, tam); while(x.measureText(nome).width > W - 320 && tam > 40){ tam -= 4; x.font = F(800, tam); }
+  x.fillStyle = '#ffffff'; x.fillText(nome, W / 2, 500);
+  x.fillStyle = gl; x.fillRect(W / 2 - 220, 540, 440, 4);
+  x.fillStyle = '#cfd6e2'; x.font = F(400, 30);
+  const linhas = ['concluiu as ' + p.total + ' aulas da trilha Aprender do FlowCents, sobre', 'organizar o mês, sair das dívidas, cartão de crédito, reserva,', 'dinheiro a dois, autônomo e MEI, investimentos e filhos e dinheiro.'];
+  linhas.forEach((l, i) => x.fillText(l, W / 2, 630 + i * 48));
+  const [a, m, dd] = d.concluidoEm.split('-');
+  const meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  x.fillStyle = '#ffffff'; x.font = F(700, 30); x.fillText(Number(dd) + ' de ' + meses[Number(m) - 1] + ' de ' + a, W / 2, 850);
+  x.fillStyle = '#8892a4'; x.font = F(400, 24); x.fillText('Suporte FlowCents · flowcents.com.br', W / 2, 900);
+  x.fillStyle = '#5f6b7a'; x.font = F(400, 19); x.fillText('Certificado de conclusão emitido pelo app, sem valor acadêmico. Aulas dos canais indicados no app.', W / 2, 1010);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const arq = new File([blob], 'Certificado FlowCents.png', { type: 'image/png' });
+  try{
+    if(navigator.canShare && navigator.canShare({ files: [arq] })){ await navigator.share({ files: [arq], title: 'Certificado FlowCents' }); return; }
+  }catch(e){ if(e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(blob); const ln = document.createElement('a'); ln.href = url; ln.download = 'Certificado FlowCents.png'; document.body.appendChild(ln); ln.click(); ln.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  mostrarAviso('Certificado baixado', '#00e09e');
+}
+// Resumo do progresso no cadastro, para o lembrete de estudo do servidor.
+let _aprSync = null;
+function sincronizarAprender(d){
+  if(MODO_DEMO) return;
+  clearTimeout(_aprSync);
+  _aprSync = setTimeout(() => {
+    const uid = _currentUser?.uid; if(!uid) return;
+    const feitas = TODAS_AULAS.filter(a => d.feitas[a.id]).length;
+    const prox = TODAS_AULAS.find(a => !d.feitas[a.id]);
+    _fbInit().then(fb => fb.setDoc(fb.doc(fb.db, 'users', uid), { aprender: { feitas, total: TODAS_AULAS.length, inicio: d.inicio || todayStr(), ultimaVez: todayStr(), proxima: prox ? String(prox.t).slice(0, 80) : '' } }, { merge: true }))
+      .catch(e => registrarErro('aprender: sincronizar', e));
+  }, 1500);
+}
+
 function progressoAprender(){
   const d = lerAprender();
   const feitas = TODAS_AULAS.filter(a => d.feitas[a.id]).length;
@@ -6997,6 +7062,7 @@ function renderAprender(){
     </div>
     <div class="fixed-progress"><div class="fixed-progress-fill" style="width:${pct}%"></div></div>
     ${p.proxima ? `<button class="btn btn-primary" style="margin-top:14px;" onclick="abrirAula('${p.proxima.id}')">${p.feitas ? 'Continuar' : 'Começar'}: ${escCli(p.proxima.t)}</button>` : '<p class="muted small" style="margin:12px 0 0;">Você concluiu todas as aulas. 🎓</p>'}
+    ${p.proxima ? `<p class="muted small" style="margin:10px 0 0;text-align:center;">🎓 Conclua as ${p.total} aulas e ganhe o certificado com o seu nome.</p>` : `<button class="btn btn-primary" style="margin-top:12px;" onclick="gerarCertificado()">🎓 Baixar meu certificado</button>`}
   </div>
 
   ${TRILHAS.map(t => {

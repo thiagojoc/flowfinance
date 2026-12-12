@@ -176,6 +176,36 @@ async function processUser(uid, data, now){
     }, label)).forEach(t => extras.add(t));
   }
 
+  // Aprender: quem começou as aulas e parou há 3 dias ou mais recebe um
+  // lembrete, no máximo a cada 3 dias, até concluir.
+  const apr = data.aprender;
+  if(!off.has('estudo') && apr && apr.inicio && Number(apr.feitas) < Number(apr.total)){
+    const hojeIso = `${anoBR}-${mesBR}-${diaBR}`;
+    const dias = d => Math.round((Date.parse(hojeIso) - Date.parse(String(d || hojeIso))) / 86400000);
+    if(dias(apr.ultimaVez) >= 3 && (!data.aprenderAvisado || dias(data.aprenderAvisado) >= 3)){
+      const corpo = apr.proxima ? `Próxima aula: "${apr.proxima}". Cabe no intervalo do café.` : 'Sua próxima aula está te esperando no app.';
+      (await sendPush(tokens, { titulo: '📚 Bora continuar de onde parou?', corpo, tag: 'estudo' }, label)).forEach(t => extras.add(t));
+      await db.doc(`users/${uid}`).set({ aprenderAvisado: hojeIso }, { merge: true });
+    }
+  }
+
+  // Quem sumiu: 4 dias ou mais sem abrir o app, no máximo um aviso a cada
+  // 4 dias e só até 30 dias de sumiço (depois disso vira e-mail, não push).
+  if(!off.has('semUso') && data.ultimoAcesso){
+    const hojeIso = `${anoBR}-${mesBR}-${diaBR}`;
+    const semAbrir = Math.floor((Date.parse(hojeIso) - Date.parse(String(data.ultimoAcesso).slice(0, 10))) / 86400000);
+    const ultimoAviso = data.semUsoAvisado ? Math.round((Date.parse(hojeIso) - Date.parse(data.semUsoAvisado)) / 86400000) : 99;
+    if(semAbrir >= 4 && semAbrir <= 30 && ultimoAviso >= 4){
+      const frases = [
+        `Faz ${semAbrir} dias. Seus gastos não se lançam sozinhos 😅 Dois minutos e fica tudo em dia.`,
+        `${semAbrir} dias sem aparecer! O app tá com saudade e o seu saldo tá curioso 👀`,
+        `Sumiu, hein? Bora anotar o que saiu nesses ${semAbrir} dias antes que vire mistério 🕵️`
+      ];
+      (await sendPush(tokens, { titulo: 'Oi, sumido(a)! 👋', corpo: frases[semAbrir % frases.length], tag: 'semuso' }, label)).forEach(t => extras.add(t));
+      await db.doc(`users/${uid}`).set({ semUsoAvisado: hojeIso }, { merge: true });
+    }
+  }
+
   // Modo profissional: quem vence hoje, quem atrasou e quem faz anos.
   if(!off.has('clientes') && fonte.modoPro && Array.isArray(fonte.clientes) && fonte.clientes.length){
     const mk = `${anoBR}-${mesBR}`, hoje = Number(diaBR);
