@@ -2192,7 +2192,7 @@ async function tocarMarca(){
 // Erro que acontece em silêncio é o pior tipo: a pessoa acha que deu certo.
 // Aqui fica o registro do que falhou, o aviso quando algo não foi salvo e
 // o relato que a pessoa pode mandar.
-const VERSAO_APP = '20261212131417';
+const VERSAO_APP = '20261212134912';
 
 // Versão nova publicada: o servidor guarda a página por até 10 minutos, então
 // o app confere o arquivo de versão (sem cache) ao abrir e ao voltar para a
@@ -6432,8 +6432,8 @@ function passosDeInstalacao(){
   if(ios){
     const safari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
     return { onde: 'iPhone', passos: safari
-      ? ['Toque no botão <b>Compartilhar</b>, o quadrado com a seta para cima, na barra do Safari.', 'Role a lista e toque em <b>Adicionar à Tela de Início</b>.', 'Toque em <b>Adicionar</b>. O FlowCents aparece junto dos seus outros apps.']
-      : ['No iPhone a instalação só funciona pelo <b>Safari</b>. Abra <b>flowcents.com.br/app</b> no Safari.', 'Toque no botão <b>Compartilhar</b>, o quadrado com a seta para cima.', 'Toque em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b>.'] };
+      ? ['Toque nos <b>três tracinhos</b> ao lado do endereço do site, na barra do Safari.', 'Toque em <b>Compartilhar</b> e depois em <b>Ver mais</b>.', 'Toque em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b>. O FlowCents aparece junto dos seus outros apps.']
+      : ['No iPhone a instalação só funciona pelo <b>Safari</b>. Abra <b>flowcents.com.br/app</b> no Safari.', 'Toque nos <b>três tracinhos</b> ao lado do endereço e depois em <b>Compartilhar</b>.', 'Toque em <b>Ver mais</b>, em <b>Adicionar à Tela de Início</b> e depois em <b>Adicionar</b>.'] };
   }
   if(/Android/.test(ua)) return { onde: 'Android', passos: ['Toque nos <b>três pontinhos</b> no canto de cima do navegador.', 'Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.', 'Confirme em <b>Instalar</b>. O FlowCents aparece junto dos seus outros apps.'] };
   return { onde: 'computador', passos: ['No Chrome ou no Edge, olhe o fim da barra de endereço: aparece um ícone de <b>tela com uma seta</b>.', 'Clique nele e depois em <b>Instalar</b>.', 'Se o ícone não aparecer, abra o menu dos três pontinhos e escolha <b>Transmitir, salvar e compartilhar</b>, depois <b>Instalar página como app</b>.'] };

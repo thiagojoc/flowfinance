@@ -317,7 +317,7 @@ function enviarEmail(email, nome, codigo, plano) {
     'Abra <a href="' + APP_URL + '" style="color:#0f9f77;font-weight:bold">flowcents.com.br/app</a> no celular.',
     'Toque em criar conta e cadastre seu e-mail e uma senha.',
     'Quando pedir o código, digite o que está aqui em cima.',
-    'Para deixar na tela do celular: no iPhone, toque em Compartilhar e depois em "Adicionar à Tela de Início". No Android, toque nos três pontinhos e em "Instalar app".'
+    'Para deixar na tela do celular: no iPhone, abra no Safari, toque nos três tracinhos ao lado do endereço do site, depois em Compartilhar, em Ver mais e em "Adicionar à Tela de Início". No Android, toque nos três pontinhos e em "Instalar app".'
   ];
   if (casal) passos.push('Para a outra pessoa entrar: dentro do app, em Mais, copie o código de convite da casa e envie para ela.');
   var corpo = paragrafos([
